@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MatBu without a window: connect, back up, restore. For trying things out on Windows and on the Mac over SSH, and for the checks with a real server. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
+    <AssemblyName>matbu</AssemblyName>
+    <RootNamespace>MatBuDesktop.Cli</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MatBuDesktop.Core\MatBuDesktop.Core.csproj" />
+  </ItemGroup>
+
+</Project>

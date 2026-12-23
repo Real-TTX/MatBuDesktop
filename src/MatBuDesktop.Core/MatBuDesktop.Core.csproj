@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Models, business layer and the way to MatBu, for Windows and macOS. No UI. What cuts files into blocks and restores them is MatBu's own code
+    (server/MatBu.Repository, a submodule), so that both sides cut at the same places.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
+    <RootNamespace>MatBuDesktop.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SupportedOSPlatformVersion Condition="'$(OS)' == 'Windows_NT'">10.0.17763.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- T("Deutsch", "English") in every file: the texts a person reads -->
+    <Using Include="MatBuDesktop.Core.Infrastructure.CoreLanguage" Static="true" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <InternalsVisibleTo Include="MatBuDesktop.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.10" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <ProjectReference Include="..\..\server\MatBu.Repository\MatBu.Repository.csproj" />
+  </ItemGroup>
+
+</Project>

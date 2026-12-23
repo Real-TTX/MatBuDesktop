@@ -1,0 +1,4 @@
+[submodule "server"]
+	path = server
+	url = https://github.com/Real-TTX/MatBu.git
+	branch = dev

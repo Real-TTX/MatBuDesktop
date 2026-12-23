@@ -1,0 +1,79 @@
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
+using MatBuDesktop.Core.Infrastructure;
+using MatBuDesktop.Core.Models;
+using MatBuDesktop.Core.Server;
+
+namespace MatBuDesktop.Core.Business;
+
+/// <summary>Everything one running MatBu shares: its files, its connection and its log.</summary>
+public sealed class MatBuApp : IDisposable
+{
+    private readonly ILoggerFactory _logs;
+    private readonly TokenStore _tokens;
+    private readonly HttpClient _http;
+
+    public MatBuApp(AppPaths paths, string version, HttpMessageHandler? handler = null)
+    {
+        (Paths, Version) = (paths, version);
+        _logs = LoggerFactory.Create(logging => logging.AddProvider(new FileLog(paths.LogFolder)));
+        _tokens = new TokenStore(paths);
+        // Whoever asks sets the limits: a block over a slow line takes its time.
+        _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15) }) { Timeout = Timeout.InfiniteTimeSpan };
+        Settings = new JsonFile<AppSettings>(paths.SettingsFile);
+        State = new JsonFile<BackupState>(paths.StateFile);
+    }
+
+    public AppPaths Paths { get; }
+    public string Version { get; }
+    public JsonFile<AppSettings> Settings { get; }
+    public JsonFile<BackupState> State { get; }
+    public bool IsConnected => Settings.Read().Server.Length > 0 && _tokens.Read() is not null;
+
+    public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();
+
+    /// <summary>What MatBu shows about this computer.</summary>
+    public object Describe() => new
+    {
+        deviceName = Environment.MachineName.Split('.')[0],
+        platform = OperatingSystem.IsMacOS() ? "macos" : "windows",
+        systemVersion = OperatingSystem.IsMacOS() ? "macOS " + Environment.OSVersion.Version.ToString(2) : RuntimeInformation.OSDescription.Replace("Microsoft ", ""),
+        appVersion = Version
+    };
+
+    public MatBuClient Client() => Settings.Read().Server is { Length: > 0 } server && _tokens.Read() is { } token
+        ? ClientFor(server, token) : throw new NotConnectedException();
+
+    /// <summary>Connects this computer: <paramref name="show"/> gets the address to open and the code to compare, then the person decides in the browser.</summary>
+    public async Task ConnectAsync(string server, Func<PairingStart, Task> show, CancellationToken cancellationToken)
+    {
+        server = MatBuClient.Normalize(server);
+        var client = ClientFor(server, null);
+        if ((await client.InfoAsync(cancellationToken)).App != "MatBu") throw new ArgumentException(T("Unter dieser Adresse antwortet kein MatBu.", "No MatBu answers at this address."));
+        var start = await client.StartPairingAsync(Describe(), cancellationToken);
+        await show(start);
+        PairingResult? result;
+        while ((result = await client.PollAsync(start.DeviceCode, cancellationToken)) is null) await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, start.Interval)), cancellationToken);
+        _tokens.Save(result.Token);
+        Settings.Update(settings => settings with { Server = server, AccountName = result.AccountName });
+    }
+
+    /// <summary>The backups stay at the server. Without a line the token is forgotten here all the same.</summary>
+    public async Task DisconnectAsync(CancellationToken cancellationToken)
+    {
+        try { await Client().DisconnectAsync(cancellationToken); }
+        catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException) { LogFor<MatBuApp>().LogWarning("MatBu was not told about the disconnecting: {Reason}", exception.Message); }
+        _tokens.Delete();
+        Settings.Update(settings => settings with { Server = "", AccountName = "" });
+    }
+
+    private MatBuClient ClientFor(string server, string? token) => new(_http, server, token, LogFor<MatBuClient>());
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _logs.Dispose();
+    }
+}
+
+public sealed class NotConnectedException() : Exception(T("Dieser Computer ist mit keinem MatBu verbunden.", "This computer is not connected to a MatBu."));
