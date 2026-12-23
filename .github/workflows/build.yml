@@ -84,6 +84,7 @@ jobs:
             dotnet publish src/MatBuDesktop -c Release -r $rid -o publish/$rid ${{ needs.version.outputs.props }}
             sh scripts/package-macos.sh publish/$rid $rid "${{ needs.version.outputs.version }}" ${{ github.run_number }} packed/$rid
           done
+          caffeinate -u -t 20 & # wakes the display: without one the window cannot start
           MATBU_DATA_DIR="$RUNNER_TEMP/matbu-start" packed/osx-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)/MatBu.app/Contents/MacOS/MatBu --background & app=$!
           sleep 10; kill -0 $app; kill $app; grep "has started" "$RUNNER_TEMP"/matbu-start/logs/*; rm -rf "$RUNNER_TEMP/matbu-start"
           mkdir packed/all && mv packed/osx-*/*.dmg packed/osx-*/*.zip packed/all/

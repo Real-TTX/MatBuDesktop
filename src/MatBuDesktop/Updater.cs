@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Infrastructure;
+using MatBuDesktop.Core.Platform;
 using Microsoft.Extensions.Logging;
 
 namespace MatBuDesktop;
@@ -54,7 +55,8 @@ internal sealed class Updater : IDisposable
         finally { _isBusy = false; }
     }
 
-    private bool IsQuiet => !_isWindowOpen() && _backups.Jobs.All(job => job.Status.State != JobState.Running);
+    // On a Mac the new version could not start while the display sleeps, and the backups of the night would be missing.
+    private bool IsQuiet => !(OperatingSystem.IsMacOS() && MacDisplay.IsAsleep) && !_isWindowOpen() && _backups.Jobs.All(job => job.Status.State != JobState.Running);
 
     private async Task LookAsync()
     {

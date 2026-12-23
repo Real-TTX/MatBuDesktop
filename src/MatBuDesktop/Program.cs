@@ -13,6 +13,7 @@ internal static class Program
     {
         // "Restart now" of the setting Language: the new process waits until the old one has ended.
         args = MatDesktop.MatRestart.WaitForPrevious(args);
+        if (OperatingSystem.IsMacOS()) Core.Platform.MacDisplay.WaitUntilOn();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
