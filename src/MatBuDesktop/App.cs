@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Infrastructure;
 using MatDesktop;
+using Microsoft.Extensions.Logging;
 
 namespace MatBuDesktop;
 
@@ -111,6 +112,7 @@ public sealed class App : Application
         UseLanguage(_core.Settings.Read().Language);
         _backup = new ComputerBackup(_core);
         _tray = new TrayIcon(this, _backup, paths);
+        _core.LogFor<App>().LogInformation("MatBu {Version} has started", Version);
         if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
             activatable.Activated += (_, activation) => { if (activation.Kind == ActivationKind.Reopen) ShowWindow(); };
         if (!args.Contains(Program.Background) || !_core.IsConnected) ShowWindow();

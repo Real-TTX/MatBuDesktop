@@ -2,7 +2,7 @@
 
 MatBu für Windows und macOS: sichert Ordner des eigenen Computers auf ein [MatBu](https://github.com/Real-TTX/MatBu), ohne Freigabe auf dem Rechner.
 
-**Stand:** Das Fenster und das Symbol im Infobereich sind da: verbinden, Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; alle paar Stunden sichert MatBu von selbst. Es fehlen noch Setup, Start mit dem Computer, Updates und Dateien, die gerade ein anderes Programm geöffnet hält. Der Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
+**Stand:** Das Fenster und das Symbol im Infobereich sind da: verbinden, Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; alle paar Stunden sichert MatBu von selbst. Unter Windows ist das Programm zugleich sein Setup, für den Mac gibt es `MatBu.app`. Es fehlen noch Updates, Releases und Dateien, die gerade ein anderes Programm geöffnet hält. Der Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
 
 ## Aufbau
 
@@ -22,6 +22,14 @@ dotnet test tests/MatBuDesktop.Tests
 ```
 
 Die Tests gehen einmal durch das ganze Fenster, gegen das echte MatBu aus `server/`. Mit `MATBU_SHOTS=<Ordner>` legen sie Bilder aller Seiten ab. Echte Ordner des Rechners bekommen sie nie zu sehen (`FoldersPage.Known`).
+
+Pakete:
+
+```powershell
+dotnet publish src/MatBuDesktop -c Release -r win-x64 -o publish
+```
+
+`publish/MatBuDesktop.exe` ist das Setup (`--quiet --start`, `--update`, `--uninstall --quiet` ohne Fragen). Auf dem Mac mit `-r osx-arm64` und danach `scripts/package-macos.sh`.
 
 Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 
