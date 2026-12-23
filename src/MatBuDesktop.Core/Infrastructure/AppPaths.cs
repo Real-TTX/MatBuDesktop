@@ -12,7 +12,6 @@ public sealed class AppPaths(string dataFolder)
 
     public string DataFolder { get; } = Path.GetFullPath(dataFolder);
     public string SettingsFile => Path.Combine(DataFolder, "settings.json");
-    public string StateFile => Path.Combine(DataFolder, "state.json");
     public string LogFolder => Path.Combine(DataFolder, "logs");
 
     /// <summary>True when somebody pointed MatBu to a folder of its own: its token lies there as well.</summary>

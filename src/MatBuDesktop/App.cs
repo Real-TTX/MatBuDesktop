@@ -13,7 +13,7 @@ public sealed class App : Application
 {
     public const string ProductName = "MatBu", Accent = "#0b7f8a";
     private MatBuApp? _core;
-    private ComputerBackup? _backup;
+    private Backups? _backups;
     private TrayIcon? _tray;
     private MainWindow? _window;
     private MatSingleInstance? _instance;
@@ -110,20 +110,20 @@ public sealed class App : Application
 
         _core = new MatBuApp(paths, Version);
         UseLanguage(_core.Settings.Read().Language);
-        _backup = new ComputerBackup(_core);
-        _tray = new TrayIcon(this, _backup, paths);
+        _backups = new Backups(_core);
+        _tray = new TrayIcon(this, _backups, paths);
         _core.LogFor<App>().LogInformation("MatBu {Version} has started", Version);
         if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
             activatable.Activated += (_, activation) => { if (activation.Kind == ActivationKind.Reopen) ShowWindow(); };
-        if (!args.Contains(Program.Background) || !_core.IsConnected) ShowWindow();
+        if (!args.Contains(Program.Background) || _backups.Jobs.Count == 0) ShowWindow();
     }
 
     internal void ShowWindow(Action<MainWindow>? then = null)
     {
-        if (_core is null || _backup is null || _isEnding) return;
+        if (_core is null || _backups is null || _isEnding) return;
         if (_window is null)
         {
-            _window = new MainWindow(_core, _backup);
+            _window = new MainWindow(_core, _backups);
             _window.Closed += (_, _) =>
             {
                 _window = null;
@@ -143,7 +143,7 @@ public sealed class App : Application
         _isEnding = true;
         _window?.Close();
         _tray?.Dispose();
-        if (_backup is not null) await _backup.DisposeAsync();
+        if (_backups is not null) await _backups.DisposeAsync();
         _core?.Dispose();
         _instance?.Dispose();
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();

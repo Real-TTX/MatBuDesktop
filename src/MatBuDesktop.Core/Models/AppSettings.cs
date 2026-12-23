@@ -1,22 +1,37 @@
 namespace MatBuDesktop.Core.Models;
 
-/// <summary>What the person has set on this computer. Where the backups go, how much and for how long is decided at the server.</summary>
+/// <summary>What the person has set on this computer.</summary>
 public sealed record AppSettings
 {
-    /// <summary>The address of MatBu; empty as long as this computer is not connected.</summary>
+    /// <summary>The address of MatBu; empty as long as this computer is not connected to one.</summary>
     public string Server { get; init; } = "";
     public string AccountName { get; init; } = "";
+    public IReadOnlyList<BackupJob> Jobs { get; init; } = [];
+    /// <summary>"de", "en" or empty for the language of the system.</summary>
+    public string Language { get; init; } = "";
+}
+
+/// <summary>What is backed up, where to and how often.</summary>
+public sealed record BackupJob
+{
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    public string Name { get; init; } = "";
+    /// <summary>A folder, a drive or a share as the target; empty = the connected MatBu, which then decides about room and retention.</summary>
+    public string Target { get; init; } = "";
     /// <summary>Full paths of this computer.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
     /// <summary>Folders and files inside of them that are left out, as full paths.</summary>
     public IReadOnlyList<string> Excluded { get; init; } = [];
     /// <summary>How long after a backup the next one starts by itself; 0 = only by hand.</summary>
     public int EveryHours { get; init; } = 4;
-    /// <summary>"de", "en" or empty for the language of the system.</summary>
-    public string Language { get; init; } = "";
+    /// <summary>Only for a target of its own: versions older than this go, but never the last <see cref="KeepAtLeast"/>; 0 = everything stays.</summary>
+    public int KeepDays { get; init; } = 90;
+    public int KeepAtLeast { get; init; } = 3;
+
+    public bool IsLocal => Target.Length > 0;
 }
 
-/// <summary>What has to survive a restart. A run keeps its number until MatBu has the whole version, so it goes on instead of beginning again.</summary>
+/// <summary>What has to survive a restart, per job. A run keeps its number until the whole version is there, so it goes on instead of beginning again.</summary>
 public sealed record BackupState
 {
     public string RunId { get; init; } = "";
@@ -24,4 +39,13 @@ public sealed record BackupState
     public string LastError { get; init; } = "";
     /// <summary>The person stopped it; nothing starts by itself until they go on.</summary>
     public bool IsPaused { get; init; }
+    /// <summary>Only for a target of its own: the repository of the backups so far, so another drive with the same letter is not taken for it.</summary>
+    public string RepositoryId { get; init; } = "";
+    public string RepositoryFolder { get; init; } = "";
+    /// <summary>A large part of the files was suddenly gone: no old version is deleted until the person has looked.</summary>
+    public bool IsHeld { get; init; }
+    public DateTimeOffset? LastTidied { get; init; }
+    /// <summary>Of everything in the repository, as of the last run.</summary>
+    public long UsedBytes { get; init; }
+    public bool IsDamaged { get; init; }
 }

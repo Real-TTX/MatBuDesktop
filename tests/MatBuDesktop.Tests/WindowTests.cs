@@ -26,11 +26,14 @@ public sealed class WindowTests
         Assert.True(await session.Dispatch(async () =>
         {
             App.UseLanguage(language);
-            FoldersPage.Known = () => [];
+            JobPage.Known = () => [];
             using var core = server.Start();
-            await using var backup = new ComputerBackup(core, isAutomatic: false);
-            var window = new MainWindow(core, backup);
+            await using var backups = new Backups(core, isAutomatic: false);
+            var window = new MainWindow(core, backups);
             window.Show();
+            Assert.IsType<TargetPage>(window.Current);
+            await Shot("0-target");
+            window.Go(MainWindow.Place.Connect);
             await Shot("1-connect");
             if (OperatingSystem.IsWindows())
             {
@@ -51,14 +54,14 @@ public sealed class WindowTests
             await Shot("2-code");
             server.Confirm(address[(address.LastIndexOf('=') + 1)..]);
 
-            await Until(() => window.Current is FoldersPage);
-            var folders = (FoldersPage)window.Current!;
+            await Until(() => window.Current is JobPage);
+            var folders = (JobPage)window.Current!;
             folders.Add(server.Folder("Dokumente"), true);
             folders.Add(server.Folder("Bilder"), true);
             await Shot("3-folders");
             Assert.Equal(2, Boxes(window).Count());
-            folders.Begin();
-            await Until(() => window.Current is OverviewPage && backup.Status is { State: ComputerState.Ready, LastBackup: not null });
+            folders.Save();
+            await Until(() => window.Current is OverviewPage && backups.Overall is { State: JobState.Ready, LastBackup: not null });
             await Shot("4-overview");
 
             window.Go(MainWindow.Place.Restore);
@@ -76,16 +79,34 @@ public sealed class WindowTests
             await Shot("7-history");
             window.Go(MainWindow.Place.Settings);
             await Shot("8-settings");
-            window.Go(MainWindow.Place.Folders);
-            await Shot("9-folders");
-            await backup.PauseAsync();
-            window.Go(MainWindow.Place.Overview);
-            await Shot("10-paused");
-            Assert.Equal(ComputerState.Paused, backup.Status.State);
+            window.Go(MainWindow.Place.Job, backups.Jobs[0].Job);
+            await Shot("9-edit");
+
+            // A second one without a server, to a folder that stands for a drive.
+            var drive = Directory.CreateDirectory(server.Folder("Backup-Platte")).FullName;
+            window.Go(MainWindow.Place.Target);
+            var target = Assert.IsType<TargetPage>(window.Current);
+            await Shot("10-target");
+            target.Take(drive);
+            await Shot("11-drive");
+            Assert.IsType<JobPage>(window.Current).Save();
+            await Until(() => backups.Jobs.Count == 2 && backups.Jobs[1].Status is { State: JobState.Ready, LastBackup: not null });
+            await Until(() => Texts(window).Count(text => text?.Contains(language == "de" ? "davon" : "of it new") == true) == 2);
+            await Shot("12-two");
+            Assert.True(Directory.Exists(Path.Combine(drive, "MatBu")));
+            Directory.Move(drive, drive + " weg");
+            await backups.RefreshAsync(default);
+            await backups.Jobs[0].PauseAsync();
+            await Shot("13-away");
+            Assert.Equal((JobState.Paused, JobState.Missing), (backups.Jobs[0].Status.State, backups.Jobs[1].Status.State));
+            target.Read(drive + " weg");
+            await Until(() => Texts(window).Contains("Dokumente"));
+            await Shot("14-only-restore");
             server.DisconnectAll();
-            await backup.RefreshAsync(default);
-            await Until(() => window.Current is ConnectPage);
-            await Shot("11-disconnected");
+            window.Go(MainWindow.Place.Overview);
+            await backups.RefreshAsync(default);
+            await Until(() => backups.Overall is { State: JobState.Disconnected });
+            await Shot("15-disconnected");
             window.Close();
             return true;
 

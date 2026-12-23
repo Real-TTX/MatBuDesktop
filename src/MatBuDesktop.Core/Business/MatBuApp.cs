@@ -12,6 +12,7 @@ public sealed class MatBuApp : IDisposable
     private readonly ILoggerFactory _logs;
     private readonly TokenStore _tokens;
     private readonly HttpClient _http;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonFile<BackupState>> _states = [];
 
     public MatBuApp(AppPaths paths, string version, HttpMessageHandler? handler = null)
     {
@@ -21,13 +22,17 @@ public sealed class MatBuApp : IDisposable
         // Whoever asks sets the limits: a block over a slow line takes its time.
         _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15) }) { Timeout = Timeout.InfiniteTimeSpan };
         Settings = new JsonFile<AppSettings>(paths.SettingsFile);
-        State = new JsonFile<BackupState>(paths.StateFile);
+        Repositories = new FolderRepositories(paths.DataFolder, _logs);
     }
 
     public AppPaths Paths { get; }
     public string Version { get; }
     public JsonFile<AppSettings> Settings { get; }
-    public JsonFile<BackupState> State { get; }
+    internal FolderRepositories Repositories { get; }
+
+    public BackupJob? FindJob(string id) => Settings.Read().Jobs.FirstOrDefault(job => job.Id == id);
+    public JsonFile<BackupState> StateOf(string jobId) => _states.GetOrAdd(jobId, id => new JsonFile<BackupState>(Path.Combine(Paths.DataFolder, "jobs", id + ".json")));
+    public BackupPlace PlaceOf(BackupJob job) => job.IsLocal ? new FolderPlace(this, job) : new ServerPlace(this);
     public bool IsConnected => Settings.Read().Server.Length > 0 && _tokens.Read() is not null;
 
     public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();

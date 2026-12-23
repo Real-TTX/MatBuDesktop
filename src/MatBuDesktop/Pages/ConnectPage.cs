@@ -12,6 +12,7 @@ internal sealed class ConnectPage : Page
 {
     private readonly TextBox _address = new() { Watermark = "https://" };
     private readonly Button _connect;
+    private readonly StackPanel _start = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
     private readonly StackPanel _waiting = new() { Spacing = 10, IsVisible = false };
     private readonly TextBlock _code = Ui.Text("");
     private CancellationTokenSource? _attempt;
@@ -25,7 +26,6 @@ internal sealed class ConnectPage : Page
         _address.Text = window.Core.Settings.Read().Server;
         _address.KeyDown += (_, pressed) => { if (pressed.Key == Key.Enter) Connect(); };
         _connect = Ui.Button("login", T("Anmelden im Browser", "Sign in with the browser"), Connect, isPrimary: true);
-        _connect.HorizontalAlignment = HorizontalAlignment.Left;
         _code.Use(TextBlock.FontSizeProperty, "Mat.FontSize2xl");
         _code.FontFamily = MatTheme.MonoFont();
         _waiting.Children.Add(Ui.Text(T("Bestätige diesen Computer im Browser. Dort steht derselbe Code:", "Confirm this computer in the browser. It shows the same code:")));
@@ -36,7 +36,8 @@ internal sealed class ConnectPage : Page
             Children = { Ui.Button("external", T("Browser noch einmal öffnen", "Open the browser again"), () => Ui.OpenExternal(_page)), Ui.Button("x", T("Abbrechen", "Cancel"), () => _attempt?.Cancel()) }
         });
         Body.Children.Add(new MatFormField { Label = T("Server", "Server"), Content = _address });
-        Body.Children.Add(_connect);
+        _start.Children.AddRange([_connect, Ui.Button("back", T("Zurück", "Back"), () => window.Go(MainWindow.Place.Overview))]);
+        Body.Children.Add(_start);
         Body.Children.Add(_waiting);
     }
 
@@ -45,30 +46,33 @@ internal sealed class ConnectPage : Page
 
     internal string Address { set => _address.Text = value; }
 
-    public override void Show(ComputerStatus status)
-    {
-        if (status.State != ComputerState.Disconnected) return;
-        var text = StatusText.Of(status);
-        SetTitle(text.Title, text.Detail);
-    }
-
     internal async void Connect()
     {
         if (_attempt is not null) return;
         using var attempt = _attempt = CancellationTokenSource.CreateLinkedTokenSource(Left);
         _connect.IsEnabled = _address.IsEnabled = false;
-        await TryAsync(() => Window.Backup.ConnectAsync(_address.Text ?? "", start =>
+        var isConnected = false;
+        await TryAsync(async () =>
+        {
+            await Window.Backups.ConnectAsync(_address.Text ?? "", start =>
         {
             Ui.Post(() =>
             {
                 (_page, _code.Text) = (start.VerificationUrl, start.UserCode);
-                (_waiting.IsVisible, _connect.IsVisible) = (true, false);
+                (_waiting.IsVisible, _start.IsVisible) = (true, false);
                 OpenBrowser(start.VerificationUrl);
             });
             return Task.CompletedTask;
-        }, attempt.Token));
+            }, attempt.Token);
+            isConnected = true;
+        });
         _attempt = null;
-        (_waiting.IsVisible, _connect.IsVisible, _connect.IsEnabled, _address.IsEnabled) = (false, true, true, true);
+        if (isConnected)
+        {
+            Window.Go(Window.Backups.OfServer is null ? MainWindow.Place.Job : MainWindow.Place.Overview);
+            return;
+        }
+        (_waiting.IsVisible, _start.IsVisible, _connect.IsEnabled, _address.IsEnabled) = (false, true, true, true);
     }
 
     public override void Leave()

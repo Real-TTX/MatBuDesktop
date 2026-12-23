@@ -1,4 +1,6 @@
 using MatBu.Services.Repository;
+using MatBuDesktop.Core.Infrastructure;
+using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
 
 namespace MatBuDesktop.Core.Business;
@@ -16,8 +18,10 @@ public sealed record BackupResult(BackupOutcome Outcome, SnapshotRunResult? Deta
 /// One backup of this computer from the first to the last word. Whatever breaks on the way (the line, the server, the power), the run keeps its number and goes on
 /// where it was; only what no waiting can heal ends it.
 /// </summary>
-public sealed class BackupService(MatBuApp app)
+public sealed class BackupService(MatBuApp app, BackupJob job)
 {
+    private readonly JsonFile<BackupState> _state = app.StateOf(job.Id);
+    private readonly BackupPlace _place = app.PlaceOf(job);
     private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(5);
     private readonly ILogger _logger = app.LogFor<BackupService>();
     private readonly SourceBackup _backup = new(new SnapshotBuilder(app.LogFor<SnapshotBuilder>()), app.Paths.DataFolder, Environment.MachineName, app.Version);
@@ -28,31 +32,32 @@ public sealed class BackupService(MatBuApp app)
 
     public async Task<BackupResult> RunAsync(IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
     {
-        var client = app.Client();
         // Two at once would take the connection away from each other, again and again.
         using var only = Lock();
         // Written down before the first word to the server: after a power cut it is the same run.
-        var runId = app.State.Update(state => state.RunId.Length > 0 ? state : state with { RunId = Guid.NewGuid().ToString("N") }).RunId;
+        var runId = _state.Update(state => state.RunId.Length > 0 ? state : state with { RunId = Guid.NewGuid().ToString("N") }).RunId;
         var pause = TimeSpan.FromSeconds(2);
         while (true)
         {
             progress?.Report(new BackupProgress(BackupStage.Connecting));
             try
             {
-                var result = await TryAsync(client, runId, progress, () => pause = TimeSpan.FromSeconds(2), cancellationToken);
-                app.State.Update(state => state with { RunId = "", LastError = "", LastBackup = result.Outcome == BackupOutcome.Completed ? DateTimeOffset.UtcNow : state.LastBackup });
+                var result = await TryAsync(runId, progress, () => pause = TimeSpan.FromSeconds(2), cancellationToken);
+                _state.Update(state => state with { RunId = "", LastError = "", LastBackup = result.Outcome == BackupOutcome.Completed ? DateTimeOffset.UtcNow : state.LastBackup });
                 return result;
             }
+            // The run stays open and goes on when the drive is back; nobody has to wait for it here.
+            catch (PlaceMissingException) { throw; }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested && IsTemporary(exception))
             {
                 _logger.LogWarning("Run {Run} waits: {Reason}", runId, exception.Message);
-                progress?.Report(new BackupProgress(BackupStage.Waiting, Reason: exception is MatBuException
+                progress?.Report(new BackupProgress(BackupStage.Waiting, Reason: exception is MatBuException || job.IsLocal
                     ? exception.Message : T("Keine Verbindung zu MatBu. Es geht von selbst weiter.", "No connection to MatBu. It goes on by itself.")));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 _logger.LogError(exception, "Run {Run} has failed", runId);
-                await GiveUpAsync(client, runId, exception);
+                await GiveUpAsync(runId, exception);
                 throw;
             }
             await Task.Delay(pause, cancellationToken);
@@ -63,31 +68,29 @@ public sealed class BackupService(MatBuApp app)
     /// <summary>The system lets go of it when the program ends, however it ends.</summary>
     private FileStream Lock()
     {
-        Directory.CreateDirectory(app.Paths.DataFolder);
-        try { return new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        Directory.CreateDirectory(Path.Combine(app.Paths.DataFolder, "jobs"));
+        try { return new FileStream(Path.Combine(app.Paths.DataFolder, "jobs", job.Id + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) { throw new AlreadyRunningException(); }
     }
 
-    private async Task<BackupResult> TryAsync(MatBuClient client, string runId, IProgress<BackupProgress>? progress, Action moved, CancellationToken cancellationToken)
+    private async Task<BackupResult> TryAsync(string runId, IProgress<BackupProgress>? progress, Action moved, CancellationToken cancellationToken)
     {
-        var start = await client.StartRunAsync(runId, cancellationToken);
-        if (start.State != "running") return new BackupResult(start.State == "completed" ? BackupOutcome.Completed : BackupOutcome.Cancelled);
+        await using var start = await _place.StartAsync(runId, Patience, cancellationToken);
+        if (start.Session is not { } session) return new BackupResult(start.State == "completed" ? BackupOutcome.Completed : BackupOutcome.Cancelled);
 
-        var settings = app.Settings.Read();
-        ComputerSource Open() => new(Environment.MachineName, settings.Folders, settings.Excluded);
+        ComputerSource Open() => new(Environment.MachineName, job.Folders, job.IsLocal ? [.. job.Excluded, Path.Combine(job.Target, FolderPlace.Folder)] : job.Excluded);
         ComputerSource? source = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var latest = new Latest(details => { moved(); progress?.Report(new BackupProgress(BackupStage.Running, details)); });
-        var reports = ReportAsync(client, runId, latest, stop);
+        var reports = ReportAsync(runId, latest, stop);
         SnapshotRunResult result;
         try
         {
-            await using var session = await client.OpenSessionAsync(start.SessionId, Patience, stop.Token);
-            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = Environment.MachineName }, session, latest, stop.Token);
+            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = job.IsLocal ? $"{Environment.MachineName.Split('.')[0]} · {job.Name}" : Environment.MachineName }, session, latest, stop.Token);
         }
         catch (OperationCanceledException) when (latest.IsCancelled && !cancellationToken.IsCancellationRequested)
         {
-            await client.FinishAsync(runId, new RunEnd("cancelled"), cancellationToken);
+            await _place.FinishAsync(start, runId, new RunEnd("cancelled"), null, cancellationToken);
             return new BackupResult(BackupOutcome.Cancelled);
         }
         finally
@@ -98,12 +101,12 @@ public sealed class BackupService(MatBuApp app)
         var inCloud = source?.InCloudCount ?? 0;
         // That a file lies in the cloud is no fault of the backup; the person sees how many there are.
         var warnings = result.Warnings.Where(text => !text.Contains(T("liegt nur in der Cloud", "only in the cloud"), StringComparison.OrdinalIgnoreCase)).ToList();
-        await client.FinishAsync(runId, new RunEnd("completed", Warnings: warnings, WarningCount: Math.Max(warnings.Count, result.WarningCount - inCloud), GoneFiles: result.GoneFiles), cancellationToken);
+        await _place.FinishAsync(start, runId, new RunEnd("completed", Warnings: warnings, WarningCount: Math.Max(warnings.Count, result.WarningCount - inCloud), GoneFiles: result.GoneFiles), result, cancellationToken);
         return new BackupResult(BackupOutcome.Completed, result, inCloud);
     }
 
     /// <summary>Tells MatBu how far the run is and hears whether somebody has cancelled it there. That a report does not get through says nothing about the run.</summary>
-    private async Task ReportAsync(MatBuClient client, string runId, Latest latest, CancellationTokenSource stop)
+    private async Task ReportAsync(string runId, Latest latest, CancellationTokenSource stop)
     {
         try
         {
@@ -113,7 +116,7 @@ public sealed class BackupService(MatBuApp app)
                 var now = latest.Value;
                 try
                 {
-                    if (!await client.ReportAsync(runId, new RunProgress(now is null ? "scanning" : "reading", now?.ReadBytes ?? 0, now?.Bytes ?? 0, now?.StoredBytes ?? 0, now?.TotalBytes ?? 0), stop.Token)) continue;
+                    if (!await _place.ReportAsync(runId, new RunProgress(now is null ? "scanning" : "reading", now?.ReadBytes ?? 0, now?.Bytes ?? 0, now?.StoredBytes ?? 0, now?.TotalBytes ?? 0), stop.Token)) continue;
                     latest.IsCancelled = true;
                     await stop.CancelAsync();
                     return;
@@ -124,9 +127,9 @@ public sealed class BackupService(MatBuApp app)
         catch (OperationCanceledException) { }
     }
 
-    private async Task GiveUpAsync(MatBuClient client, string runId, Exception exception)
+    private async Task GiveUpAsync(string runId, Exception exception)
     {
-        app.State.Update(state => state with { RunId = "", LastError = exception.Message });
+        _state.Update(state => state with { RunId = "", LastError = exception.Message });
         var reason = exception switch
         {
             RepositoryLimitException or MatBuException { Code: "limit" } => "limit",
@@ -134,14 +137,16 @@ public sealed class BackupService(MatBuApp app)
             UnauthorizedAccessException => "permission",
             _ => "other"
         };
-        try { await client.FinishAsync(runId, new RunEnd("failed", reason, exception.Message), new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token); }
+        try { await _place.FinishAsync(null, runId, new RunEnd("failed", reason, exception.Message), null, new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token); }
         // After some days without a word MatBu ends the run itself.
         catch (Exception problem) when (problem is HttpRequestException or MatBuException or OperationCanceledException) { }
     }
 
-    private static bool IsTemporary(Exception exception) => exception switch
+    private bool IsTemporary(Exception exception) => exception switch
     {
         MatBuException answer => answer.IsTemporary,
+        // The drive was pulled out in the middle; the next attempt finds out.
+        RepositoryNotFoundException when job.IsLocal => true,
         SnapshotSourceException or RepositoryLimitException or RepositoryDamagedException or RepositoryOwnershipException or RepositoryNotFoundException => false,
         UnauthorizedAccessException or NotConnectedException or ArgumentException => false,
         // Everything else has to do with the way there: the session was lost, the line is down, the target is full or away.
@@ -160,4 +165,4 @@ public sealed class BackupService(MatBuApp app)
     }
 }
 
-public sealed class AlreadyRunningException() : Exception(T("Dieser Computer wird gerade schon gesichert.", "This computer is being backed up already."));
+public sealed class AlreadyRunningException() : Exception(T("Diese Sicherung läuft gerade schon.", "This backup is running already."));

@@ -40,6 +40,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
   <key>NSLocalNetworkUsageDescription</key><string>MatBu sichert deine Ordner auf ein MatBu in deinem Netzwerk.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>MatBu sichert deine Ordner auf dieses Laufwerk.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>MatBu sichert deine Ordner auf dieses Netzlaufwerk.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>

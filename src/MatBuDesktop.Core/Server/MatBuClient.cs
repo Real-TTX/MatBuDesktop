@@ -13,8 +13,9 @@ public sealed record ServerStatus(string AccountName, long ComputerId, long Used
 public sealed record RunStart(string State, string SessionId, string Group, string RepositoryId, long UsedBytes, long LimitBytes, int RetentionDays, int KeepAtLeast);
 public sealed record RunProgress(string Phase, long BytesRead, long BytesDone, long BytesStored, long TotalBytes);
 public sealed record RunEnd(string Outcome, string Reason = "", string Detail = "", IReadOnlyList<string>? Warnings = null, long WarningCount = 0, long GoneFiles = 0);
-public sealed record BackupVersion(long Id, DateTimeOffset Date, long Bytes, long StoredBytes, long Warnings);
-public sealed record Computer(long Id, string Name, string Platform, bool IsThis, IReadOnlyList<BackupVersion> Versions);
+/// <param name="Id">Only the place it comes from knows what it means.</param>
+public sealed record BackupVersion(string Id, DateTimeOffset Date, long Bytes, long StoredBytes, long Warnings);
+public sealed record Computer(string Id, string Name, string Platform, bool IsThis, IReadOnlyList<BackupVersion> Versions);
 
 /// <summary>MatBu has answered, and the answer is no. <see cref="Exception.Message"/> is its sentence for the person.</summary>
 public sealed class MatBuException(string code, string message, HttpStatusCode status) : Exception(message)
@@ -57,15 +58,21 @@ public sealed class MatBuClient(HttpClient http, string server, string? token, I
     public Task<ServerStatus> HelloAsync(object computer, CancellationToken cancellationToken) => SendAsync<ServerStatus>(HttpMethod.Post, "hello", computer, cancellationToken);
     public Task<RunStart> StartRunAsync(string runId, CancellationToken cancellationToken) => SendAsync<RunStart>(HttpMethod.Post, "runs", new { runId }, cancellationToken);
     public Task FinishAsync(string runId, RunEnd end, CancellationToken cancellationToken) => SendAsync(HttpMethod.Post, $"runs/{runId}/finish", end, cancellationToken);
-    public Task<List<Computer>> ComputersAsync(CancellationToken cancellationToken) => SendAsync<List<Computer>>(HttpMethod.Get, "computers", null, cancellationToken);
+    public async Task<List<Computer>> ComputersAsync(CancellationToken cancellationToken) =>
+        [.. (await SendAsync<List<ServerComputer>>(HttpMethod.Get, "computers", null, cancellationToken)).Select(item => new Computer(Text(item.Id), item.Name, item.Platform, item.IsThis,
+            [.. item.Versions.Select(version => new BackupVersion(Text(version.Id), version.Date, version.Bytes, version.StoredBytes, version.Warnings))]))];
+
+    private static string Text(long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private sealed record ServerVersion(long Id, DateTimeOffset Date, long Bytes, long StoredBytes, long Warnings);
+    private sealed record ServerComputer(long Id, string Name, string Platform, bool IsThis, IReadOnlyList<ServerVersion> Versions);
 
     /// <returns>True when the run was cancelled at the server.</returns>
     public async Task<bool> ReportAsync(string runId, RunProgress progress, CancellationToken cancellationToken) =>
         (await SendAsync<JsonElement>(HttpMethod.Post, $"runs/{runId}/progress", progress, cancellationToken)).GetProperty("cancel").GetBoolean();
 
-    public async Task<(string SessionId, string VersionId)> OpenVersionAsync(long version, CancellationToken cancellationToken)
+    public async Task<(string SessionId, string VersionId)> OpenVersionAsync(string version, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync<JsonElement>(HttpMethod.Post, $"versions/{version}/session", null, cancellationToken);
+        var answer = await SendAsync<JsonElement>(HttpMethod.Post, $"versions/{Uri.EscapeDataString(version)}/session", null, cancellationToken);
         return (answer.GetProperty("sessionId").GetString()!, answer.GetProperty("versionId").GetString()!);
     }
 

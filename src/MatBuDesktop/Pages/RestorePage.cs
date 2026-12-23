@@ -5,6 +5,7 @@ using Avalonia.Platform.Storage;
 using MatBu.Services.Repository;
 using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
+using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
 using MatDesktop;
 
@@ -13,7 +14,8 @@ namespace MatBuDesktop.Pages;
 /// <summary>Choose a computer and a day, walk through the folders, tick what is wanted and take it into a folder. The originals are never touched.</summary>
 internal sealed class RestorePage : Page
 {
-    private readonly RestoreService _service;
+    private RestoreService? _service;
+    private readonly ComboBox _source = new() { MinWidth = 200 };
     private readonly ComboBox _computer = new() { MinWidth = 200 }, _version = new() { MinWidth = 240 };
     private readonly WrapPanel _way = new() { ItemSpacing = 2 };
     private readonly StackPanel _rows = new();
@@ -24,9 +26,9 @@ internal sealed class RestorePage : Page
     private CancellationTokenSource? _listing, _run;
     private string _folder = "";
 
-    public RestorePage(MainWindow window) : base(window, T("Wiederherstellen", "Restore"), T("Wähle Dateien oder Ordner und lege sie in einen Ordner deiner Wahl.", "Choose files or folders and put them into a folder of your choice."))
+    /// <param name="from">A folder with backups that belongs to no job of this computer.</param>
+    public RestorePage(MainWindow window, BackupJob? from = null) : base(window, T("Wiederherstellen", "Restore"), T("Wähle Dateien oder Ordner und lege sie in einen Ordner deiner Wahl.", "Choose files or folders and put them into a folder of your choice."))
     {
-        _service = new RestoreService(window.Core);
         _restore = Ui.Button("restore", T("In einen Ordner …", "Into a folder …"), () => _ = PickAsync(), isPrimary: true);
         _cancel = Ui.Button("x", T("Abbrechen", "Cancel"), () => _run?.Cancel());
         _cancel.IsVisible = false;
@@ -38,10 +40,16 @@ internal sealed class RestorePage : Page
             Go("");
         };
         Body.Children.AddRange([
-            new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _computer, _version } }, _way, Ui.Card(_rows, 8), _bar,
+            new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _source, _computer, _version } }, _way, Ui.Card(_rows, 8), _bar,
             new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _restore, _cancel, _count } }]);
         Count();
-        _ = TryAsync(LoadAsync);
+        List<BackupJob> sources = [.. window.Backups.Jobs.Select(item => item.Job)];
+        if (window.Core.IsConnected && window.Backups.OfServer is null) sources.Add(new BackupJob { Name = "MatBu" });
+        if (from is not null) sources.Insert(0, from);
+        _source.ItemsSource = sources.Select(item => new Choice(item.Name, item)).ToList();
+        _source.IsVisible = sources.Count > 1;
+        _source.SelectionChanged += (_, _) => _ = TryAsync(LoadAsync);
+        _source.SelectedIndex = 0;
     }
 
     private sealed record Choice(string Text, object Value)
@@ -49,11 +57,25 @@ internal sealed class RestorePage : Page
         public override string ToString() => Text;
     }
 
-    private long Version => (_version.SelectedItem as Choice)?.Value is BackupVersion version ? version.Id : 0;
+    private string Version => (_version.SelectedItem as Choice)?.Value is BackupVersion version ? version.Id : "";
 
     private async Task LoadAsync()
     {
-        var computers = (await Window.Core.Client().ComputersAsync(Left)).Where(item => item.Versions.Count > 0).OrderByDescending(item => item.IsThis).ToList();
+        if ((_source.SelectedItem as Choice)?.Value is not BackupJob source) return;
+        _service = new RestoreService(Window.Core, source);
+        (_computer.ItemsSource, _version.ItemsSource) = (null, null);
+        _way.Children.Clear();
+        Say(T("Wird geladen …", "Loading …"));
+        IReadOnlyList<Computer> all;
+        try { all = await Task.Run(() => Window.Core.PlaceOf(source).ComputersAsync(isOnlyThis: false, Left), Left); }
+        catch
+        {
+            Say("");
+            throw;
+        }
+        // Somebody was faster and has chosen another one.
+        if ((_source.SelectedItem as Choice)?.Value != source) return;
+        var computers = all.Where(item => item.Versions.Count > 0).OrderByDescending(item => item.IsThis).ToList();
         _computer.ItemsSource = computers.Select(item => new Choice(item.IsThis ? item.Name + T(" (dieser)", " (this one)") : item.Name, item)).ToList();
         _computer.SelectedIndex = computers.Count > 0 ? 0 : -1;
         if (computers.Count == 0) Say(T("Es gibt noch keine Sicherung.", "There is no backup yet."));
@@ -68,7 +90,7 @@ internal sealed class RestorePage : Page
 
     private void Go(string folder) => _ = TryAsync(async () =>
     {
-        if (Version == 0) return;
+        if (Version.Length == 0 || _service is null) return;
         _listing?.Cancel();
         var listing = _listing = CancellationTokenSource.CreateLinkedTokenSource(Left);
         ShowWay(folder);
@@ -177,7 +199,7 @@ internal sealed class RestorePage : Page
                 (_bar.IsIndeterminate, _bar.Value) = (item.TotalBytes == 0, item.TotalBytes == 0 ? 0 : item.Bytes * 100d / item.TotalBytes);
                 _count.Text = F("{0} von {1}", "{0} of {1}", Ui.Size(item.Bytes), Ui.Size(item.TotalBytes));
             });
-            var report = await Task.Run(() => _service.RunAsync(Version, [.. _chosen], target, progress, run.Token));
+            var report = await Task.Run(() => _service!.RunAsync(Version, [.. _chosen], target, progress, run.Token));
             _chosen.Clear();
             Message.Show(report.ErrorCount == 0 ? F("{0} wiederhergestellt.", "{0} restored.", Ui.Files(report.Files))
                     : F("{0} wiederhergestellt, {1:N0} Hinweise: {2}", "{0} restored, {1:N0} notes: {2}", Ui.Files(report.Files), report.ErrorCount, report.Errors.FirstOrDefault() ?? ""),

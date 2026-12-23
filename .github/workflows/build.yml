@@ -35,6 +35,10 @@ jobs:
           dotnet build src/MatBuDesktop -c Release
       - name: Test
         run: dotnet test tests/MatBuDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Backup to a share without a server
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: ./scripts/check-share.ps1 (Get-ChildItem src/MatBuDesktop.Cli/bin/Release -Recurse -Filter *.exe | Select-Object -First 1).FullName
       - name: Setup of Windows
         if: matrix.system == 'windows'
         shell: pwsh

@@ -35,7 +35,7 @@ internal abstract class Page : UserControl
     }
 
     /// <summary>Whenever something about the backup is different, so up to twice a second.</summary>
-    public virtual void Show(ComputerStatus status) { }
+    public virtual void Refresh() { }
 
     public virtual void Leave() => _left.Cancel();
 

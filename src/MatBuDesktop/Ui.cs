@@ -86,10 +86,10 @@ internal static class Ui
     }
 
     /// <summary>A line of a list: icon, two lines of text, something at the end.</summary>
-    public static Grid Row(Control lead, string title, string detail, Control? end = null)
+    public static Grid Row(Control lead, string title, string detail, Control? end = null, bool wraps = false)
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { Text(title, wraps: false) } };
-        if (detail.Length > 0) text.Children.Add(Text(detail, "MatText.Muted", wraps: false));
+        if (detail.Length > 0) text.Children.Add(Text(detail, "MatText.Muted", wraps));
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(0, 9), Children = { lead, text } };
         lead.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(text, 1);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MatBu.Services.Repository;
 using MatBuDesktop.Core.Business;
+using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
 using Xunit;
 
@@ -22,7 +23,7 @@ public sealed class BackupTests : IDisposable
     {
         var app = Start();
         await app.ConnectAsync("http://localhost", start => { _server.Confirm(start.UserCode); return Task.CompletedTask; }, default);
-        app.Settings.Update(settings => settings with { Folders = [_data] });
+        app.Settings.Update(settings => settings with { Jobs = [new BackupJob { Id = "eins", Name = "MatBu", Folders = [_data] }] });
         return app;
     }
 
@@ -39,20 +40,20 @@ public sealed class BackupTests : IDisposable
             using var off = new CancellationTokenSource();
             _server.Way.BreakAfter("put", 2);
             var waits = new Progress(item => { if (item.Stage == BackupStage.Waiting) off.Cancel(); });
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new BackupService(app) { Patience = TimeSpan.FromSeconds(1) }.RunAsync(waits, off.Token));
-            runId = app.State.Read().RunId;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new BackupService(app, app.FindJob("eins")!) { Patience = TimeSpan.FromSeconds(1) }.RunAsync(waits, off.Token));
+            runId = app.StateOf("eins").Read().RunId;
             Assert.NotEmpty(runId);
         }
 
         _server.Way.Repair();
         using var again = Start();
-        var result = await new BackupService(again).RunAsync(null, default);
+        var result = await new BackupService(again, again.FindJob("eins")!).RunAsync(null, default);
         Assert.Equal((BackupOutcome.Completed, 14L, 0L), (result.Outcome, result.Details!.Snapshot.Stats.Files, result.Details.WarningCount));
         Assert.Equal(runId, result.Details.Snapshot.RunId);
-        Assert.Empty(again.State.Read().RunId);
+        Assert.Empty(again.StateOf("eins").Read().RunId);
 
         var computer = Assert.Single(await again.Client().ComputersAsync(default));
-        await new RestoreService(again).RunAsync(Assert.Single(computer.Versions).Id, [], Path.Combine(_data + "-zurück"), null, default);
+        await new RestoreService(again, again.FindJob("eins")!).RunAsync(Assert.Single(computer.Versions).Id, [], Path.Combine(_data + "-zurück"), null, default);
         Assert.Equal(Hashes(_data), Hashes(Path.Combine(_data + "-zurück", ComputerPaths.ToBackup(_data))));
     }
 
@@ -61,10 +62,10 @@ public sealed class BackupTests : IDisposable
     {
         Write("a.txt", 5);
         using var app = await ConnectAsync();
-        using (new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-            await Assert.ThrowsAsync<AlreadyRunningException>(() => new BackupService(app).RunAsync(null, default));
+        using (new FileStream(LockOf(app), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            await Assert.ThrowsAsync<AlreadyRunningException>(() => new BackupService(app, app.FindJob("eins")!).RunAsync(null, default));
         _server.DisconnectAll();
-        Assert.True((await Assert.ThrowsAsync<MatBuException>(() => new BackupService(app).RunAsync(null, default))).IsDisconnected);
+        Assert.True((await Assert.ThrowsAsync<MatBuException>(() => new BackupService(app, app.FindJob("eins")!).RunAsync(null, default))).IsDisconnected);
     }
 
     [Fact]
@@ -89,33 +90,36 @@ public sealed class BackupTests : IDisposable
         Write("a.txt", 5);
         using var app = await ConnectAsync();
         var time = new Clock();
-        await using var backup = new ComputerBackup(app, time, isAutomatic: false);
-        await backup.RefreshAsync(default);
+        await using var backups = new Backups(app, time, isAutomatic: false);
+        await backups.RefreshAsync(default);
+        var backup = Assert.Single(backups.Jobs);
         Assert.True(backup.IsDue());
         await RunAsync(backup);
-        Assert.Equal((ComputerState.Ready, false), (backup.Status.State, backup.IsDue()));
+        Assert.Equal((JobState.Ready, false), (backup.Status.State, backup.IsDue()));
         time.Now += TimeSpan.FromHours(4.1);
         Assert.True(backup.IsDue());
-        backup.SetEvery(0);
+        backups.Save(backup.Job with { EveryHours = 0 });
         Assert.False(backup.IsDue());
-        backup.SetEvery(1);
+        backups.Save(backup.Job with { EveryHours = 1 });
         await backup.PauseAsync();
-        Assert.Equal((ComputerState.Paused, false), (backup.Status.State, backup.IsDue()));
+        Assert.Equal((JobState.Paused, false), (backup.Status.State, backup.IsDue()));
         // Starting by hand ends the pause; a failure waits a while before the next try.
-        using (new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) await RunAsync(backup, isDone: false);
-        Assert.Equal((ComputerState.Failed, false), (backup.Status.State, backup.IsDue()));
+        using (new FileStream(LockOf(app), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) await RunAsync(backup, isDone: false);
+        Assert.Equal((JobState.Failed, false), (backup.Status.State, backup.IsDue()));
         time.Now += TimeSpan.FromMinutes(16);
         Assert.True(backup.IsDue());
         time.Now += TimeSpan.FromDays(8);
-        app.State.Update(state => state with { LastError = "" });
-        Assert.Equal(ComputerState.Overdue, backup.Status.State);
+        app.StateOf("eins").Update(state => state with { LastError = "" });
+        Assert.Equal(JobState.Overdue, backup.Status.State);
     }
 
-    private static async Task RunAsync(ComputerBackup backup, bool isDone = true)
+    private static string LockOf(MatBuApp app) => Path.Combine(Directory.CreateDirectory(Path.Combine(app.Paths.DataFolder, "jobs")).FullName, "eins.lock");
+
+    private static async Task RunAsync(JobBackup backup, bool isDone = true)
     {
         backup.Start();
         for (var round = 0; round < 600 && backup.Status.Progress is not null; round++) await Task.Delay(50);
-        Assert.Equal(isDone, backup.Status.State == ComputerState.Ready);
+        Assert.Equal(isDone, backup.Status.State == JobState.Ready);
     }
 
     private sealed class Clock : TimeProvider

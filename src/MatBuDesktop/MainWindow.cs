@@ -4,15 +4,16 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatBuDesktop.Core.Business;
+using MatBuDesktop.Core.Models;
 using MatBuDesktop.Pages;
 using MatDesktop;
 
 namespace MatBuDesktop;
 
-/// <summary>The window: connect, then choose folders, then the pages. Closing it leaves MatBu next to the clock.</summary>
+/// <summary>The window: choose where to and what, then the pages. Closing it leaves MatBu next to the clock.</summary>
 internal sealed class MainWindow : MatWindow
 {
-    public enum Place { Overview, Folders, Restore, History, Settings }
+    public enum Place { Overview, Restore, History, Settings, Target, Connect, Job }
 
     private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.Version, Channel = App.Channel };
     private readonly Dictionary<Place, MatNavItem> _items;
@@ -23,9 +24,9 @@ internal sealed class MainWindow : MatWindow
     private Place _place = Place.Overview;
     private Page? _page;
 
-    public MainWindow(MatBuApp core, ComputerBackup backup)
+    public MainWindow(MatBuApp core, Backups backups)
     {
-        (Core, Backup) = (core, backup);
+        (Core, Backups) = (core, backups);
         (Title, Width, Height, MinWidth, MinHeight) = (App.ProductName, 1060, 720, 780, 520);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseOwnTitleBar();
@@ -41,12 +42,11 @@ internal sealed class MainWindow : MatWindow
         _items = new()
         {
             [Place.Overview] = new MatNavItem("dashboard", T("Übersicht", "Overview")),
-            [Place.Folders] = new MatNavItem("folder", T("Ordner", "Folders")),
             [Place.Restore] = new MatNavItem("restore", T("Wiederherstellen", "Restore")),
             [Place.History] = new MatNavItem("clock", T("Verlauf", "History")),
             [Place.Settings] = new MatNavItem("settings", T("Einstellungen", "Settings"))
         };
-        _nav.Items.AddRange([_items[Place.Overview], _items[Place.Folders], _items[Place.Restore], _items[Place.History]]);
+        _nav.Items.AddRange([_items[Place.Overview], _items[Place.Restore], _items[Place.History]]);
         _nav.Settings = _items[Place.Settings];
         _nav.TitleBar = bar;
         _nav.Foot = _account;
@@ -59,65 +59,68 @@ internal sealed class MainWindow : MatWindow
         Grid.SetRow(body, 1);
         Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { bar, body } };
 
-        Backup.Changed += OnChanged;
+        Backups.Changed += OnChanged;
         Closed += (_, _) =>
         {
-            Backup.Changed -= OnChanged;
+            Backups.Changed -= OnChanged;
             _page?.Leave();
         };
-        Refresh();
-        _ = Backup.RefreshAsync(default);
+        Go(Place.Overview);
+        _ = Backups.RefreshAsync(default);
     }
 
     public MatBuApp Core { get; }
-    public ComputerBackup Backup { get; }
+    public Backups Backups { get; }
     public Page? Current => _page;
 
-    public void Go(Place place)
+    /// <param name="with">What the page is about: the job to set up, or where to restore from.</param>
+    public void Go(Place place, BackupJob? with = null)
     {
-        (_place, var old) = (place, _place);
-        if (old != place || _page is null) Open(null);
+        // Without a job there is nothing to look at yet.
+        if (place is Place.Overview or Place.History && Backups.Jobs.Count == 0) place = Place.Target;
+        if (place != _place || with is not null || _page is null)
+        {
+            _place = place;
+            _page?.Leave();
+            _host.Content = _page = place switch
+            {
+                Place.Target => new TargetPage(this),
+                Place.Connect => new ConnectPage(this),
+                Place.Job => new JobPage(this, with ?? new BackupJob()),
+                Place.Restore => new RestorePage(this, with),
+                Place.History => new HistoryPage(this),
+                Place.Settings => new SettingsPage(this),
+                _ => new OverviewPage(this)
+            };
+            _host.Offset = default;
+        }
         Refresh();
     }
 
     public void ShowInfo()
     {
         var settings = Core.Settings.Read();
-        var status = Backup.Status;
+        var status = Backups.Overall;
         new MatInfoWindow(new MatInfo(App.ProductName, App.Version, App.Channel, MatState.Custom(StatusText.Of(status).Title, "--mat-" + StatusText.Of(status).Color, MatStateMark.None),
-            T("MatBu Desktop sichert die Ordner dieses Computers auf dein MatBu.", "MatBu Desktop backs up the folders of this computer to your MatBu."),
+            T("MatBu Desktop sichert die Ordner dieses Computers auf ein MatBu, ein Laufwerk oder NAS.", "MatBu Desktop backs up the folders of this computer to a MatBu, a drive or NAS."),
             [new MatFact(T("Server", "Server"), settings.Server.Length > 0 ? settings.Server : "–"), new MatFact(T("Datenordner", "Data folder"), Core.Paths.DataFolder, IsMono: true)])
         { Logo = Ui.Logo, OpenLogFolder = () => Ui.OpenExternal(Core.Paths.LogFolder) }).Show(this);
     }
 
     private void OnChanged() => Ui.Post(Refresh);
 
-    /// <summary>A computer that is not connected or has no folders yet sees only the next step.</summary>
     internal void Refresh()
     {
-        var status = Backup.Status;
-        var wanted = status.State is ComputerState.NotConnected or ComputerState.Disconnected ? typeof(ConnectPage)
-            : status.State == ComputerState.NoFolders && _place != Place.Settings ? typeof(FoldersPage)
-            : _place switch { Place.Folders => typeof(FoldersPage), Place.Restore => typeof(RestorePage), Place.History => typeof(HistoryPage), Place.Settings => typeof(SettingsPage), _ => typeof(OverviewPage) };
-        if (_page?.GetType() != wanted) Open((Page)Activator.CreateInstance(wanted, this)!);
-
-        var text = StatusText.Of(status);
+        var text = StatusText.Of(Backups.Overall);
         _stateIcon.Icon = text.Icon;
         _stateIcon.Use(MatIcon.ForegroundProperty, MatTheme.KeyOf("--mat-" + text.Color));
         _stateText.Text = text.Title;
         AutomationProperties.SetName(_stateText, text.Title);
         _account.Text = Core.Settings.Read().AccountName;
-        _nav.IsVisible = wanted != typeof(ConnectPage) && status.State != ComputerState.NoFolders;
-        _nav.Select(_items[wanted == typeof(FoldersPage) ? Place.Folders : _place]);
-        _page!.Show(status);
-    }
-
-    private void Open(Page? page)
-    {
-        _page?.Leave();
-        _page = page;
-        _host.Content = page;
-        _host.Offset = default;
+        // Whoever has set up nothing yet sees only the next step.
+        _nav.IsVisible = Backups.Jobs.Count > 0 || Core.IsConnected;
+        _nav.Select(_items.GetValueOrDefault(_place, _items[Place.Overview]));
+        _page?.Refresh();
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
