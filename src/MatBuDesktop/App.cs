@@ -22,6 +22,59 @@ public sealed class App : Application
 
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
+    public static string Channel { get; } = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "MatBuChannel")?.Value ?? "local";
+
+    /// <summary>Sent by a setup to the running program.</summary>
+    private const string Exit = "--exit";
+
+    /// <summary>null while MatBu runs from a folder of the developer: then there is nothing to start by itself.</summary>
+    public static Autostart? StartsWithComputer => OperatingSystem.IsWindows() ? InstallationFor(AppPaths.Find()) is var installation && installation.IsThis(Environment.ProcessPath) ? installation.Autostart : null
+        : Environment.ProcessPath is { } path && path.Contains(".app/Contents/MacOS/", StringComparison.Ordinal) ? new Autostart(path) : null;
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static Installation InstallationFor(AppPaths paths) => new(InstallPlaces.Default, Version, () =>
+    {
+        using var running = new MatSingleInstance(ProductName, paths.IsSeparate ? paths.DataFolder : null);
+        return running.Knock([Exit], TimeSpan.FromSeconds(5));
+    });
+
+    /// <summary>The published program is its own setup: started from anywhere else than its folder it installs itself.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static bool RunSetup(string[] args, AppPaths paths, Action<int> end)
+    {
+        var installation = InstallationFor(paths);
+        var (isUninstall, isQuiet) = (args.Contains(Installation.Uninstall), args.Contains(Installation.Quiet) || args.Contains(Installation.Update));
+#if SINGLE_FILE
+        var isSetup = isUninstall || isQuiet || !installation.IsThis(Environment.ProcessPath);
+#else
+        var isSetup = false;
+#endif
+        if (!isSetup) return false;
+        UseLanguage(new JsonFile<Core.Models.AppSettings>(paths.SettingsFile).Read().Language);
+        if (!isQuiet)
+        {
+            Setup.SetupWindow.Show(installation, paths, isUninstall, () => end(0));
+            return true;
+        }
+        try
+        {
+            if (isUninstall) installation.Remove(null, _ => { });
+            else
+            {
+                installation.Install(Environment.ProcessPath!, new InstallChoices(), _ => { });
+                if (args.Contains(Installation.Update) || args.Contains(Installation.Start)) installation.StartInstalled(Program.Background);
+            }
+            end(0);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception)
+        {
+            Directory.CreateDirectory(paths.LogFolder);
+            File.AppendAllText(Path.Combine(paths.LogFolder, "setup.log"), $"{DateTime.Now:s} {exception}\n");
+            end(1);
+        }
+        return true;
+    }
+
     public override void Initialize()
     {
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
@@ -41,13 +94,18 @@ public sealed class App : Application
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
         var paths = AppPaths.Find();
         var args = desktop.Args ?? [];
+        if (OperatingSystem.IsWindows() && RunSetup(args, paths, code => Ui.Post(() => desktop.Shutdown(code)))) return;
         _instance = new MatSingleInstance(ProductName, paths.IsSeparate ? paths.DataFolder : null);
         if (!_instance.TryClaim(args))
         {
             Ui.Post(() => desktop.Shutdown());
             return;
         }
-        _instance.SecondStart += (_, second) => { if (!second.Contains(Program.Background)) Ui.Post(() => ShowWindow()); };
+        _instance.SecondStart += (_, second) => Ui.Post(() =>
+        {
+            if (second.Contains(Exit)) Quit();
+            else if (!second.Contains(Program.Background)) ShowWindow();
+        });
 
         _core = new MatBuApp(paths, Version);
         UseLanguage(_core.Settings.Read().Language);

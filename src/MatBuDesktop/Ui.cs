@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -73,6 +74,16 @@ internal static class Ui
     }
 
     public static Border Card(Control content, double padding = 18) => new Border { Child = content, Padding = new Thickness(padding) }.Themed("MatCard");
+
+    /// <summary>"Mat" and, in the colour of the app, "Bu".</summary>
+    public static TextBlock WordMark()
+    {
+        var mark = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold }.Use(TextBlock.FontSizeProperty, "Mat.FontSizeXl");
+        var second = new Run("Bu");
+        second.Bind(TextElement.ForegroundProperty, mark.GetResourceObservable("Mat.AccentText"));
+        mark.Inlines = [new Run("Mat"), second];
+        return mark;
+    }
 
     /// <summary>A line of a list: icon, two lines of text, something at the end.</summary>
     public static Grid Row(Control lead, string title, string detail, Control? end = null)

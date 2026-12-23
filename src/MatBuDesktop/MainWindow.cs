@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatBuDesktop.Core.Business;
@@ -15,7 +14,7 @@ internal sealed class MainWindow : MatWindow
 {
     public enum Place { Overview, Folders, Restore, History, Settings }
 
-    private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.Version };
+    private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.Version, Channel = App.Channel };
     private readonly Dictionary<Place, MatNavItem> _items;
     private readonly ScrollViewer _host = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     private readonly MatIcon _stateIcon = Ui.Glyph("check", size: 16);
@@ -31,16 +30,11 @@ internal sealed class MainWindow : MatWindow
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseOwnTitleBar();
 
-        var wordMark = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold }.Use(TextBlock.FontSizeProperty, "Mat.FontSizeXl");
-        wordMark.Inlines!.Add(new Run("Mat"));
-        var second = new Run("Bu");
-        second.Bind(TextElement.ForegroundProperty, this.GetResourceObservable("Mat.AccentText"));
-        wordMark.Inlines.Add(second);
         _stateText.FontWeight = FontWeight.SemiBold;
         _stateText.VerticalAlignment = VerticalAlignment.Center;
         var bar = new MatTitleBar
         {
-            AppName = App.ProductName, Logo = Ui.Logo, WordMark = wordMark,
+            AppName = App.ProductName, Logo = Ui.Logo, WordMark = Ui.WordMark(),
             Center = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, Children = { _stateIcon, _stateText } }
         };
 
@@ -90,7 +84,7 @@ internal sealed class MainWindow : MatWindow
     {
         var settings = Core.Settings.Read();
         var status = Backup.Status;
-        new MatInfoWindow(new MatInfo(App.ProductName, App.Version, MatVersion.Release, MatState.Custom(StatusText.Of(status).Title, "--mat-" + StatusText.Of(status).Color, MatStateMark.None),
+        new MatInfoWindow(new MatInfo(App.ProductName, App.Version, App.Channel, MatState.Custom(StatusText.Of(status).Title, "--mat-" + StatusText.Of(status).Color, MatStateMark.None),
             T("MatBu Desktop sichert die Ordner dieses Computers auf dein MatBu.", "MatBu Desktop backs up the folders of this computer to your MatBu."),
             [new MatFact(T("Server", "Server"), settings.Server.Length > 0 ? settings.Server : "–"), new MatFact(T("Datenordner", "Data folder"), Core.Paths.DataFolder, IsMono: true)])
         { Logo = Ui.Logo, OpenLogFolder = () => Ui.OpenExternal(Core.Paths.LogFolder) }).Show(this);

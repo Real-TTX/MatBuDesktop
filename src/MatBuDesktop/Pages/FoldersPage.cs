@@ -102,6 +102,8 @@ internal sealed class FoldersPage : Page
     {
         Window.Backup.SetFolders(Chosen);
         Window.Backup.Start();
+        // The setup of Windows asks; a Mac has none, and without it nothing is backed up after the next start.
+        if (OperatingSystem.IsMacOS()) App.StartsWithComputer?.Set(true);
         Window.Go(MainWindow.Place.Overview);
         return Task.CompletedTask;
     });

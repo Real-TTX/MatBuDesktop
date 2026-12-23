@@ -32,6 +32,16 @@ public sealed class WindowTests
             var window = new MainWindow(core, backup);
             window.Show();
             await Shot("1-connect");
+            if (OperatingSystem.IsWindows())
+            {
+                var setup = Setup.SetupWindow.Create(MatDesktop.MatSetupMode.Setup, @"C:\Users\Anna\AppData\Local\Programs\MatBu", null, _ => Task.CompletedTask);
+                setup.Show();
+                await Shot("0-setup", setup);
+                setup.GoTo(MatDesktop.MatSetupStepKind.Options);
+                Assert.Equal(["autostart", "shortcut"], setup.OptionValues.Where(item => item.Value).Select(item => item.Key).Order());
+                await Shot("0-setup-options", setup);
+                setup.Close();
+            }
             var connect = Assert.IsType<ConnectPage>(window.Current);
             var asked = new TaskCompletionSource<string>();
             ConnectPage.OpenBrowser = asked.SetResult;
@@ -79,14 +89,14 @@ public sealed class WindowTests
             window.Close();
             return true;
 
-            async Task Shot(string name)
+            async Task Shot(string name, Window? other = null)
             {
                 for (var round = 0; round < 25; round++)
                 {
                     await Task.Delay(20);
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 }
-                using var frame = window.CaptureRenderedFrame();
+                using var frame = (other ?? window).CaptureRenderedFrame();
                 Assert.NotNull(frame);
                 if (Environment.GetEnvironmentVariable("MATBU_SHOTS") is { Length: > 0 } folder) frame.Save(Path.Combine(Directory.CreateDirectory(folder).FullName, $"{language}-{name}.png"));
             }

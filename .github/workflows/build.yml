@@ -35,3 +35,18 @@ jobs:
           dotnet build src/MatBuDesktop -c Release
       - name: Test
         run: dotnet test tests/MatBuDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Setup of Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          dotnet publish src/MatBuDesktop -c Release -r win-x64 -o publish -p:Channel=nightly -p:BuildNumber=${{ github.run_number }}
+          Copy-Item publish/MatBuDesktop.exe MatBuSetup.exe
+          "{0:N0} MB" -f ((Get-Item MatBuSetup.exe).Length / 1MB)
+          ./scripts/check-setup.ps1 (Resolve-Path MatBuSetup.exe)
+      - name: MatBu.app
+        if: matrix.system == 'macos'
+        run: |
+          dotnet publish src/MatBuDesktop -c Release -r osx-arm64 -o publish -p:Channel=nightly -p:BuildNumber=${{ github.run_number }}
+          rm -rf packed && sh scripts/package-macos.sh publish osx-arm64 "nightly-${{ github.run_number }}" ${{ github.run_number }} packed
+          MATBU_DATA_DIR="$RUNNER_TEMP/matbu-start" packed/MatBu.app/Contents/MacOS/MatBu --background & app=$!
+          sleep 10; kill -0 $app; kill $app; ls "$RUNNER_TEMP/matbu-start"; rm -rf "$RUNNER_TEMP/matbu-start"

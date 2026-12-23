@@ -6,7 +6,7 @@ namespace MatBuDesktop;
 internal static class Program
 {
     /// <summary>Started with the computer: only the icon next to the clock, no window.</summary>
-    public const string Background = "--background";
+    public const string Background = Core.Business.Autostart.Argument;
 
     [STAThread]
     public static int Main(string[] args)

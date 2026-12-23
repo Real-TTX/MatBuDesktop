@@ -29,6 +29,10 @@ internal sealed class SettingsPage : Page
             Ui.Text(T("Programm", "Program"), "MatText.SectionTitle"),
             Ui.Card(language)
         ]);
+        if (App.StartsWithComputer is not { } autostart) return;
+        var start = new ToggleSwitch { IsChecked = autostart.IsOn, OnContent = "", OffContent = "" };
+        start.IsCheckedChanged += (_, _) => _ = TryAsync(() => { autostart.Set(start.IsChecked == true); return Task.CompletedTask; });
+        Body.Children.Insert(Body.Children.Count - 1, Ui.Card(new MatSettingRow { Title = T("Beim Anmelden starten", "Start when signing in"), Description = T("Nur so wird regelmäßig gesichert.", "Only then it backs up regularly."), Content = start }));
     }
 
     internal static string Every(int hours) => hours switch
