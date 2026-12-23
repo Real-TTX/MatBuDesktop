@@ -16,7 +16,7 @@ public sealed class AppPaths(string dataFolder)
     public string LogFolder => Path.Combine(DataFolder, "logs");
 
     /// <summary>True when somebody pointed MatBu to a folder of its own: its token lies there as well.</summary>
-    public bool IsSeparate { get; private init; }
+    public bool IsSeparate { get; init; }
 
     public static AppPaths Find()
     {

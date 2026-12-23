@@ -73,7 +73,7 @@ try
     }
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
-catch (Exception exception) when (exception is MatBuException or HttpRequestException or IOException or ArgumentException or NotConnectedException or UnauthorizedAccessException)
+catch (Exception exception) when (exception is MatBuException or HttpRequestException or IOException or ArgumentException or NotConnectedException or AlreadyRunningException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(exception.Message);
     return 1;

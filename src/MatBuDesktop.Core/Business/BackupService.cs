@@ -29,6 +29,8 @@ public sealed class BackupService(MatBuApp app)
     public async Task<BackupResult> RunAsync(IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
     {
         var client = app.Client();
+        // Two at once would take the connection away from each other, again and again.
+        using var only = Lock();
         // Written down before the first word to the server: after a power cut it is the same run.
         var runId = app.State.Update(state => state.RunId.Length > 0 ? state : state with { RunId = Guid.NewGuid().ToString("N") }).RunId;
         var pause = TimeSpan.FromSeconds(2);
@@ -56,6 +58,14 @@ public sealed class BackupService(MatBuApp app)
             await Task.Delay(pause, cancellationToken);
             pause = pause * 2 < LongestPause ? pause * 2 : LongestPause;
         }
+    }
+
+    /// <summary>The system lets go of it when the program ends, however it ends.</summary>
+    private FileStream Lock()
+    {
+        Directory.CreateDirectory(app.Paths.DataFolder);
+        try { return new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { throw new AlreadyRunningException(); }
     }
 
     private async Task<BackupResult> TryAsync(MatBuClient client, string runId, IProgress<BackupProgress>? progress, Action moved, CancellationToken cancellationToken)
@@ -149,3 +159,5 @@ public sealed class BackupService(MatBuApp app)
         }
     }
 }
+
+public sealed class AlreadyRunningException() : Exception(T("Dieser Computer wird gerade schon gesichert.", "This computer is being backed up already."));
