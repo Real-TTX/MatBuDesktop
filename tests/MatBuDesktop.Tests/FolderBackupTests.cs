@@ -34,7 +34,7 @@ public sealed class FolderBackupTests : IDisposable
     private static async Task<JobStatus> RunAsync(JobBackup job)
     {
         job.Start();
-        for (var round = 0; round < 1200 && job.Status.IsBusy; round++) await Task.Delay(50);
+        await job.Ended.WaitAsync(TimeSpan.FromSeconds(60));
         return job.Status;
     }
 
@@ -48,6 +48,26 @@ public sealed class FolderBackupTests : IDisposable
 
     private static Dictionary<string, string> Hashes(string folder) =>
         Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(file => Path.GetRelativePath(folder, file), file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))));
+
+    [Fact]
+    public async Task Backing_up_again_right_after_a_backup_is_not_forgotten()
+    {
+        Write("a.txt", 700);
+        using var app = Start();
+        await using var backups = new Backups(app, _time, isAutomatic: false);
+        var job = backups.Save(Job);
+        for (var count = 1; count <= 5; count++)
+        {
+            Write("a.txt", 700 + count);
+            job.Start();
+            var limit = Environment.TickCount64 + 60_000;
+            // As soon as the button is there again, without a pause.
+            while (job.Status.IsBusy && Environment.TickCount64 < limit) await Task.Yield();
+        }
+        await job.Ended.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((JobState.Ready, ""), (job.Status.State, job.Status.Reason));
+        Assert.Equal(5, Assert.Single(await app.PlaceOf(job.Job).ComputersAsync(isOnlyThis: false, default)).Versions.Count);
+    }
 
     [Fact]
     public async Task Every_version_comes_back_as_it_was_and_only_what_is_new_takes_room()

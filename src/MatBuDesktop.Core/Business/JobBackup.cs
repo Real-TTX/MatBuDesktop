@@ -70,12 +70,13 @@ public sealed class JobBackup
     {
         lock (_gate)
         {
-            if (!_run.IsCompleted || _end.IsCancellationRequested || _app.FindJob(Id) is null) return;
+            if (_progress is not null || _end.IsCancellationRequested || _app.FindJob(Id) is null) return;
             _state.Update(state => state with { IsPaused = false });
             _stop = CancellationTokenSource.CreateLinkedTokenSource(_end);
             _progress = new BackupProgress(BackupStage.Connecting);
-            var token = _stop.Token;
-            _run = Task.Run(() => RunAsync(token));
+            // The run before may still ask its target for the room.
+            var (token, before) = (_stop.Token, _run);
+            _run = before.ContinueWith(_ => RunAsync(token), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
         }
         _changed();
     }
@@ -86,6 +87,12 @@ public sealed class JobBackup
         lock (_gate) _state.Update(state => state with { IsPaused = true });
         await StopAsync();
         _changed();
+    }
+
+    /// <summary>Ends when the last backup has, and the room at its target is known.</summary>
+    internal Task Ended
+    {
+        get { lock (_gate) return _run; }
     }
 
     /// <summary>Ends what runs, without a word about later.</summary>
