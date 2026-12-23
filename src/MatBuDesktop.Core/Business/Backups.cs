@@ -36,7 +36,7 @@ public sealed class Backups : IAsyncDisposable
         foreach (var folder in job.Folders) ComputerPaths.ToBackup(folder);
         var same = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         job = job with { Folders = [.. job.Folders.Select(Path.GetFullPath).Distinct(same)], EveryHours = Math.Clamp(job.EveryHours, 0, 24 * 7), Name = job.Name.Trim() is { Length: > 0 } name ? name : NameOf(job.Target) };
-        if (job.IsLocal && job.Folders.Any(folder => IsInside(folder, Path.Combine(job.Target, FolderPlace.Folder), same))) throw new ArgumentException(T("Das Ziel der Sicherung kann nicht selbst gesichert werden.", "The target of the backup cannot be backed up itself."));
+        if (job.IsLocal && job.Folders.Any(folder => ComputerPaths.IsInside(folder, Path.Combine(job.Target, FolderPlace.Folder)))) throw new ArgumentException(T("Das Ziel der Sicherung kann nicht selbst gesichert werden.", "The target of the backup cannot be backed up itself."));
         if (!job.IsLocal && OfServer is { } other && other.Id != job.Id) throw new ArgumentException(T("Auf dieses MatBu wird schon gesichert.", "There already is a backup to this MatBu."));
         _app.Settings.Update(settings => settings with { Jobs = settings.Jobs.Any(item => item.Id == job.Id) ? [.. settings.Jobs.Select(item => item.Id == job.Id ? job : item)] : [.. settings.Jobs, job] });
         if (Find(job.Id) is not { } known) _jobs = [.. _jobs, known = Watch(job.Id)];
@@ -84,18 +84,13 @@ public sealed class Backups : IAsyncDisposable
     public static string NameOf(string target)
     {
         if (target.Length == 0) return "MatBu";
+        if (target.StartsWith(@"\\", StringComparison.Ordinal) && target.Split('\\', StringSplitOptions.RemoveEmptyEntries) is [var server, .., var last]) return $"{last} ({server})";
         if (Path.GetFileName(Path.TrimEndingDirectorySeparator(target)) is { Length: > 0 } folder) return folder;
         try { return new DriveInfo(target).VolumeLabel is { Length: > 0 } label ? $"{label} ({target.TrimEnd('\\')})" : T("Laufwerk ", "Drive ") + target.TrimEnd('\\'); }
         catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException) { return target; }
     }
 
     private JobBackup Watch(string id) => new(_app, id, _time, () => Changed?.Invoke(), _end.Token);
-
-    private static bool IsInside(string path, string folder, StringComparer comparer)
-    {
-        for (var at = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); at is not null; at = Path.GetDirectoryName(at)) if (comparer.Equals(at, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)))) return true;
-        return false;
-    }
 
     private async Task RunClockAsync()
     {

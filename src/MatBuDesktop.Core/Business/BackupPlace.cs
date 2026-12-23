@@ -179,12 +179,8 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
     public override Task<PlaceStatus> StatusAsync(CancellationToken cancellationToken)
     {
         if (!Directory.Exists(job.Target)) throw new PlaceMissingException(job.Target);
-        long? free = null;
-        try { free = new DriveInfo(Path.GetFullPath(job.Target)).AvailableFreeSpace; }
-        // A share without a letter.
-        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException) { }
         // Known since the last run: only for a number the repository is not opened.
-        return Task.FromResult(new PlaceStatus(app.StateOf(job.Id).Read().UsedBytes, 0, free));
+        return Task.FromResult(new PlaceStatus(app.StateOf(job.Id).Read().UsedBytes, 0, FolderSpace.Of(job.Target)?.FreeBytes));
     }
 
     /// <summary>The repository of this computer. The first time it looks for a free name; from then on it wants exactly that one.</summary>

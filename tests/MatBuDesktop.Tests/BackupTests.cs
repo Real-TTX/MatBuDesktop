@@ -128,6 +128,18 @@ public sealed class BackupTests : IDisposable
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    [Fact]
+    public void A_share_has_a_name_and_is_never_inside_of_a_folder_of_this_computer()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal("sicherung (nas)", Backups.NameOf(@"\\nas\sicherung"));
+        Assert.Equal("anna (nas)", Backups.NameOf(@"\\nas\sicherung\anna\"));
+        Assert.False(ComputerPaths.IsInside(@"\\nas\sicherung", @"C:\"));
+        Assert.True(ComputerPaths.IsInside(@"C:\Users\Anna", @"c:\"));
+        Assert.False(ComputerPaths.IsInside(@"C:\Users\Annabell", @"C:\Users\Anna"));
+        Assert.True(FolderSpace.Of(Path.GetTempPath())!.Value.FreeBytes > 0);
+    }
+
     [Theory]
     [InlineData(@"C:\Users\Anna\", "C/Users/Anna"), InlineData(@"d:\", "D")]
     public void A_drive_is_the_first_folder_of_a_version(string local, string backup)

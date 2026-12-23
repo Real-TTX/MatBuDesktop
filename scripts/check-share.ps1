@@ -1,7 +1,7 @@
 # Backs up to a share, as to a NAS, without a server: twice, and compares what comes back. Needs rights to make a share, so it is for the CI.
 param([Parameter(Mandatory)][string]$Cli)
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) "matbu-share-$PID"
+$root = Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) "matbu-share-$PID"
 $data = "$root\daten"; $env:MATBU_DATA_DIR = "$root\client"
 New-Item -ItemType Directory "$data\bilder", "$root\nas" | Out-Null
 $random = [Random]::new(1)
@@ -20,7 +20,8 @@ try {
     $back = (Get-ChildItem "$root\back" -Recurse -Directory -Filter daten | Select-Object -First 1).FullName
     if (Compare-Object (Get-Sums $data) (Get-Sums $back)) { throw 'What came back is different.' }
     if (-not (Test-Path "$root\nas\MatBu\*\repository.json")) { throw 'Nothing lies on the share.' }
-    Invoke-Cli status
+    $status = & $Cli status | Out-String; $status
+    if ($status -notmatch 'FreeBytes = \d') { throw 'The free room of the share is not known.' }
     "ok  $((Get-Sums $back).Count) files came back from the share as they were"
 }
 finally {

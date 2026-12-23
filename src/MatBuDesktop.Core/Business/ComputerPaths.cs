@@ -24,6 +24,14 @@ public static class ComputerPaths
 
     public static string? DriveOf(string path) => path.Length > 0 && path[0] is >= 'A' and <= 'Z' && (path.Length == 1 || path[1] == '/') ? path[..1] : null;
 
+    /// <summary>For places on this computer or in the network: the folder itself or something in it.</summary>
+    public static bool IsInside(string path, string folder)
+    {
+        var (inner, outer) = (Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)));
+        for (var at = inner; at is not null; at = Path.GetDirectoryName(at)) if (string.Equals(at, outer, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     public static bool IsWithin(string path, string folder) =>
         path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && (path.Length == folder.Length || folder.Length == 0 || path[folder.Length] == '/');
 }

@@ -22,6 +22,8 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
 {
     private readonly JsonFile<BackupState> _state = app.StateOf(job.Id);
     private readonly BackupPlace _place = app.PlaceOf(job);
+    /// <summary>A target inside of a chosen folder is not backed up into itself.</summary>
+    private readonly IReadOnlyList<string> _excluded = job.IsLocal && job.Folders.Any(folder => ComputerPaths.IsInside(job.Target, folder)) ? [.. job.Excluded, Path.Combine(job.Target, FolderPlace.Folder)] : job.Excluded;
     private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(5);
     private readonly ILogger _logger = app.LogFor<BackupService>();
     private readonly SourceBackup _backup = new(new SnapshotBuilder(app.LogFor<SnapshotBuilder>()), app.Paths.DataFolder, Environment.MachineName, app.Version);
@@ -78,7 +80,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
         await using var start = await _place.StartAsync(runId, Patience, cancellationToken);
         if (start.Session is not { } session) return new BackupResult(start.State == "completed" ? BackupOutcome.Completed : BackupOutcome.Cancelled);
 
-        ComputerSource Open() => new(Environment.MachineName, job.Folders, job.IsLocal ? [.. job.Excluded, Path.Combine(job.Target, FolderPlace.Folder)] : job.Excluded);
+        ComputerSource Open() => new(Environment.MachineName, job.Folders, _excluded);
         ComputerSource? source = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var latest = new Latest(details => { moved(); progress?.Report(new BackupProgress(BackupStage.Running, details)); });
