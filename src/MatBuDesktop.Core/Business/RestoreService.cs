@@ -26,7 +26,10 @@ public sealed class RestoreService(MatBuApp app, BackupJob job)
         var snapshot = await session.GetSnapshotAsync(opened.Group, cancellationToken) ?? throw new RepositoryException(T("Diese Version gibt es nicht mehr.", "This version no longer exists."));
         Directory.CreateDirectory(folder);
         await using var target = new LocalRestoreTarget(folder);
-        return await new VersionRestorer(app.LogFor<VersionRestorer>()).RunAsync(snapshot, new RepositoryReader(session), paths, target, progress, cancellationToken);
+        var report = await new VersionRestorer(app.LogFor<VersionRestorer>()).RunAsync(snapshot, new RepositoryReader(session), paths, target, progress, cancellationToken);
+        // Perhaps the target is damaged. A MatBu finds out by itself; here the next run looks at everything.
+        if (report.ErrorCount > 0 && job.IsLocal && app.FindJob(job.Id) is not null) app.StateOf(job.Id).Update(state => state with { IsDoubtful = true });
+        return report;
     }
 }
 

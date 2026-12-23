@@ -14,19 +14,20 @@ public sealed class MatBuApp : IDisposable
     private readonly HttpClient _http;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonFile<BackupState>> _states = [];
 
-    public MatBuApp(AppPaths paths, string version, HttpMessageHandler? handler = null)
+    public MatBuApp(AppPaths paths, string version, HttpMessageHandler? handler = null, TimeProvider? time = null)
     {
-        (Paths, Version) = (paths, version);
+        (Paths, Version, Time) = (paths, version, time ?? TimeProvider.System);
         _logs = LoggerFactory.Create(logging => logging.AddProvider(new FileLog(paths.LogFolder)));
         _tokens = new TokenStore(paths);
         // Whoever asks sets the limits: a block over a slow line takes its time.
         _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15) }) { Timeout = Timeout.InfiniteTimeSpan };
         Settings = new JsonFile<AppSettings>(paths.SettingsFile);
-        Repositories = new FolderRepositories(paths.DataFolder, _logs);
+        Repositories = new FolderRepositories(paths.DataFolder, _logs, Time);
     }
 
     public AppPaths Paths { get; }
     public string Version { get; }
+    public TimeProvider Time { get; }
     public JsonFile<AppSettings> Settings { get; }
     internal FolderRepositories Repositories { get; }
 

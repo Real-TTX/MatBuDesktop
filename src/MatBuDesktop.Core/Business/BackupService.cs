@@ -43,7 +43,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
             try
             {
                 var result = await TryAsync(runId, progress, () => pause = TimeSpan.FromSeconds(2), cancellationToken);
-                _state.Update(state => state with { RunId = "", LastError = "", LastBackup = result.Outcome == BackupOutcome.Completed ? DateTimeOffset.UtcNow : state.LastBackup });
+                _state.Update(state => state with { RunId = "", LastError = "", LastBackup = result.Outcome == BackupOutcome.Completed ? app.Time.GetUtcNow() : state.LastBackup });
                 return result;
             }
             // The run stays open and goes on when the drive is back; nobody has to wait for it here.

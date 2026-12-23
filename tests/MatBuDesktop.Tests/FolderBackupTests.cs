@@ -23,7 +23,7 @@ public sealed class FolderBackupTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private MatBuApp Start(string computer = "client") => new(new AppPaths(Path.Combine(_root, computer)) { IsSeparate = true }, "test");
+    private MatBuApp Start(string computer = "client") => new(new AppPaths(Path.Combine(_root, computer)) { IsSeparate = true }, "test", time: _time);
     private BackupJob Job => new() { Target = _drive, Folders = [_data] };
     private void Write(string path, int length)
     {
@@ -160,7 +160,59 @@ public sealed class FolderBackupTests : IDisposable
     }
 
     [Fact]
-    public async Task Old_versions_go_but_not_the_last_ones_and_not_while_many_files_are_missing()
+    public async Task Old_versions_go_but_never_the_last_ones()
+    {
+        using var app = Start();
+        await using var backups = new Backups(app, isAutomatic: false);
+        var job = backups.Save(Job with { KeepDays = 30, KeepAtLeast = 3 });
+        var start = _time.Now;
+        async Task<string> RunOnAsync(int day)
+        {
+            _time.Now = start.AddDays(day);
+            Write("a.bin", 2 << 20);
+            Assert.Equal((JobState.Ready, ""), (await RunAsync(job)) is var status ? (status.State, status.Reason) : default);
+            return string.Join(", ", Assert.Single(await app.PlaceOf(job.Job).ComputersAsync(true, default)).Versions.Select(item => (int)Math.Round((item.Date - start).TotalDays)).Order());
+        }
+        Assert.Equal("0", await RunOnAsync(0));
+        Assert.Equal("0, 10", await RunOnAsync(10));
+        // Forty days later the first two are old, but they are among the last three.
+        Assert.Equal("0, 10, 50", await RunOnAsync(50));
+        Assert.Equal("10, 50, 55", await RunOnAsync(55));
+        Assert.Equal("50, 55, 60", await RunOnAsync(60));
+        Assert.Equal("50, 55, 60, 79", await RunOnAsync(79));
+        // Their room is free again, two weeks after they have gone.
+        Assert.InRange(job.Status.Place!.UsedBytes, 8 << 20, 9 << 20);
+        backups.Save(job.Job with { KeepDays = 0 });
+        Assert.Equal("50, 55, 60, 79, 400", await RunOnAsync(400));
+    }
+
+    [Fact]
+    public async Task What_is_damaged_at_the_target_is_found_and_the_next_backup_puts_it_right()
+    {
+        for (var number = 0; number < 3; number++) Write($"{number}.bin", 3 << 20);
+        using var app = Start();
+        await using var backups = new Backups(app, isAutomatic: false);
+        var job = backups.Save(Job);
+        Assert.Equal(JobState.Ready, (await RunAsync(job)).State);
+        var pack = new DirectoryInfo(Path.Combine(_drive, "MatBu")).GetFiles("*", SearchOption.AllDirectories).MaxBy(file => file.Length)!;
+        using (var file = pack.Open(FileMode.Open, FileAccess.ReadWrite))
+        {
+            file.Position = file.Length / 2;
+            file.Write(new byte[64]);
+        }
+        var version = Assert.Single((await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions).Id;
+        var target = Path.Combine(_root, "beschädigt");
+        try { Assert.NotEqual(0, (await new RestoreService(app, job.Job).RunAsync(version, [], target, null, default)).ErrorCount); }
+        catch (RepositoryException) { }
+        Assert.Equal(JobState.Damaged, (await RunAsync(job)).State);
+        await RunAsync(job);
+        Assert.Equal((JobState.Ready, ""), (job.Status.State, job.Status.Reason));
+        Assert.All((await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions, item => Assert.False(item.IsDamaged));
+        Assert.Equal(Hashes(_data), await RestoreAsync(app, job.Job, (await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions[0].Id));
+    }
+
+    [Fact]
+    public async Task While_many_files_are_missing_nothing_old_goes_until_the_person_has_said_so()
     {
         for (var number = 0; number < 200; number++) Write($"datei {number}.bin", 2000);
         using var app = Start();
@@ -170,9 +222,14 @@ public sealed class FolderBackupTests : IDisposable
         Assert.Equal(JobState.Ready, (await RunAsync(job)).State);
         foreach (var file in Directory.GetFiles(_data).Skip(5)) File.Delete(file);
         Assert.Equal(JobState.Held, (await RunAsync(job)).State);
+        _time.Now += TimeSpan.FromDays(5);
+        await RunAsync(job);
+        Assert.Equal((JobState.Held, 3), (job.Status.State, (await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions.Count));
         job.Release();
         Assert.Equal(JobState.Ready, job.Status.State);
-        Assert.Equal(2, (await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions.Count);
+        _time.Now += TimeSpan.FromDays(5);
+        await RunAsync(job);
+        Assert.Single((await app.PlaceOf(job.Job).ComputersAsync(true, default))[0].Versions);
     }
 
     [Fact]

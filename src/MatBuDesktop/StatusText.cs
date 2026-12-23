@@ -17,7 +17,7 @@ internal sealed record StatusText(string Title, string Detail, string Icon, stri
             JobState.Missing => new(T("Laufwerk ist nicht da", "The drive is not there"), F("Es geht weiter, sobald „{0}“ wieder da ist. ", "It goes on as soon as “{0}” is back. ", status.Job.Target) + last, "plug", "warning"),
             JobState.Paused => new(T("Angehalten", "Paused"), T("Der nächste Lauf macht hier weiter. ", "The next run goes on from here. ") + last, "pause", "warning"),
             JobState.Failed => new(T("Nicht gesichert", "Not backed up"), status.Reason, "alert", "danger"),
-            JobState.Damaged => new(T("Die Sicherung ist beschädigt", "The backup is damaged"), T("Prüfe das Laufwerk und sichere danach noch einmal.", "Check the drive, then back up again."), "alert", "danger"),
+            JobState.Damaged => new(T("Die Sicherung ist beschädigt", "The backup is damaged"), T("Prüfe das Laufwerk. Beim nächsten Lauf wird neu gesichert, was fehlt.", "Check the drive. The next run backs up again what is missing."), "alert", "danger"),
             JobState.Held => new(T("Viele Dateien sind verschwunden", "Many files have disappeared"), T("Alte Stände bleiben, bis du sagst, dass das stimmt.", "Old versions stay until you say that this is right."), "alert", "warning"),
             JobState.Disconnected => new(T("Nicht verbunden", "Not connected"), T("Verbinde diesen Computer neu, um weiter zu sichern.", "Connect this computer again to go on backing up."), "x-circle", "danger"),
             JobState.NoRoom => new(T("Kein Platz mehr", "No room left"), T("Deine Sicherungen bleiben erhalten. Bitte deinen Admin um mehr Platz.", "Your backups stay. Ask your admin for more room."), "alert", "danger"),

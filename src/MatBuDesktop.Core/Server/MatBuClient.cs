@@ -14,7 +14,7 @@ public sealed record RunStart(string State, string SessionId, string Group, stri
 public sealed record RunProgress(string Phase, long BytesRead, long BytesDone, long BytesStored, long TotalBytes);
 public sealed record RunEnd(string Outcome, string Reason = "", string Detail = "", IReadOnlyList<string>? Warnings = null, long WarningCount = 0, long GoneFiles = 0);
 /// <param name="Id">Only the place it comes from knows what it means.</param>
-public sealed record BackupVersion(string Id, DateTimeOffset Date, long Bytes, long StoredBytes, long Warnings);
+public sealed record BackupVersion(string Id, DateTimeOffset Date, long Bytes, long StoredBytes, long Warnings, bool IsDamaged = false);
 public sealed record Computer(string Id, string Name, string Platform, bool IsThis, IReadOnlyList<BackupVersion> Versions);
 
 /// <summary>MatBu has answered, and the answer is no. <see cref="Exception.Message"/> is its sentence for the person.</summary>

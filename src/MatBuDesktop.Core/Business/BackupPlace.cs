@@ -119,16 +119,21 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
         try
         {
             await using var session = await lease.Engine.OpenSessionAsync(new SessionRequest { Purpose = SessionPurpose.Manage }, cancellationToken);
-            if (state.Read().LastTidied is not { } last || DateTimeOffset.UtcNow - last > TidyEvery)
+            var isDoubtful = state.Read().IsDoubtful;
+            if (isDoubtful || state.Read().LastTidied is not { } last || app.Time.GetUtcNow() - last > TidyEvery)
             {
                 var rules = new Dictionary<string, RetentionRule>();
                 if (job.KeepDays > 0) rules[Group] = new RetentionRule(job.KeepDays, Math.Max(1, job.KeepAtLeast)) { Hold = state.Read().IsHeld };
-                var done = await session.MaintainAsync(new MaintenanceRequest { Retention = rules, Cleanup = true, CheckPart = CheckPart }, cancellationToken);
+                var done = await session.MaintainAsync(new MaintenanceRequest { Retention = rules, Cleanup = true, CheckPart = isDoubtful ? 1 : CheckPart }, cancellationToken);
                 _logger.LogInformation("Tidied {Target}: {Versions} versions deleted, {Bytes} bytes freed, {Damaged} of {Checked} packs damaged", job.Target, done.DeletedVersions, done.FreedBytes, done.DamagedPacks, done.CheckedPacks);
-                state.Update(item => item with { LastTidied = DateTimeOffset.UtcNow });
+                state.Update(item => item with { LastTidied = app.Time.GetUtcNow(), IsDoubtful = false });
             }
+            // This run may have healed what was damaged.
+            else if ((await session.GetStatusAsync(cancellationToken)).DamagedSnapshots > 0) await session.MaintainAsync(new MaintenanceRequest(), cancellationToken);
             var now = await session.GetStatusAsync(cancellationToken);
-            state.Update(item => item with { UsedBytes = now.StoredBytes, IsDamaged = now.DamagedPacks > 0 || now.DamagedSnapshots > 0 });
+            // Of an older version a part may be gone for good; what counts is that the last one is whole.
+            var newest = now.DamagedSnapshots == 0 ? null : (await session.ListSnapshotsAsync(Group, cancellationToken)).MaxBy(item => item.CreatedUtc);
+            state.Update(item => item with { UsedBytes = now.StoredBytes, IsDamaged = newest is { State: not SnapshotState.Ok } });
         }
         // The version is safe; tidying is tried again after the next one.
         catch (Exception exception) when (exception is RepositoryException or IOException or UnauthorizedAccessException) { _logger.LogWarning("Not tidied: {Reason}", exception.Message); }
@@ -150,7 +155,7 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
                 {
                     var versions = group.OrderByDescending(item => item.CreatedUtc).ToList();
                     found.Add(new Computer(name + "/" + group.Key, versions[0].Name.Length > 0 ? versions[0].Name : name, "", name == own && group.Key == Group,
-                        [.. versions.Select(item => new BackupVersion(name + "/" + item.Id, item.CreatedUtc, item.Stats.Bytes, item.Stats.StoredBytes, item.Stats.Warnings))]));
+                        [.. versions.Select(item => new BackupVersion(name + "/" + item.Id, item.CreatedUtc, item.Stats.Bytes, item.Stats.StoredBytes, item.Stats.Warnings, item.State != SnapshotState.Ok))]));
                 }
             }
             catch (RepositoryException exception) { _logger.LogWarning("The backups in {Name} cannot be read: {Reason}", name, exception.Message); }
@@ -222,7 +227,7 @@ public sealed class FolderLease(RepositoryEngine engine, Func<ValueTask> release
 }
 
 /// <summary>One engine per repository, shared by everything in this program that needs it at the same time.</summary>
-public sealed class FolderRepositories(string dataFolder, ILoggerFactory logs)
+public sealed class FolderRepositories(string dataFolder, ILoggerFactory logs, TimeProvider time)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, Opened> _open = new(StringComparer.OrdinalIgnoreCase);
@@ -261,10 +266,10 @@ public sealed class FolderRepositories(string dataFolder, ILoggerFactory logs)
         // Another drive with the same letter, or an empty folder where a share should be: never begin anew there.
         if (expectedId.Length > 0 && description?.Id != expectedId) throw new PlaceMissingException(Path.GetDirectoryName(root) ?? root, isOther: true);
         if (description is null && !mayCreate) throw new RepositoryNotFoundException(T("Hier liegt keine Sicherung.", "There is no backup here."));
-        description ??= await RepositoryEngine.CreateAsync(storage, name, DateTimeOffset.UtcNow, cancellationToken);
+        description ??= await RepositoryEngine.CreateAsync(storage, name, time.GetUtcNow(), cancellationToken);
         return await RepositoryEngine.OpenAsync(storage, description, new RepositoryOptions
         {
-            DataFolder = Path.Combine(dataFolder, "repositories", description.Id + (isReadOnly ? "-read" : "")), InstanceId = InstanceId(), InstanceName = Environment.MachineName, Name = name, ReadOnly = isReadOnly, AllowCreate = mayCreate,
+            DataFolder = Path.Combine(dataFolder, "repositories", description.Id + (isReadOnly ? "-read" : "")), InstanceId = InstanceId(), InstanceName = Environment.MachineName, Name = name, ReadOnly = isReadOnly, AllowCreate = mayCreate, Clock = time,
             // The run itself waits as long as it takes and says so.
             Patience = TimeSpan.FromSeconds(30)
         }, logs.CreateLogger<RepositoryEngine>(), cancellationToken);

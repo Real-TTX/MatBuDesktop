@@ -47,5 +47,8 @@ public sealed record BackupState
     public DateTimeOffset? LastTidied { get; init; }
     /// <summary>Of everything in the repository, as of the last run.</summary>
     public long UsedBytes { get; init; }
+    /// <summary>The last version is not whole.</summary>
     public bool IsDamaged { get; init; }
+    /// <summary>Something could not be restored: the next run reads the whole repository again.</summary>
+    public bool IsDoubtful { get; init; }
 }

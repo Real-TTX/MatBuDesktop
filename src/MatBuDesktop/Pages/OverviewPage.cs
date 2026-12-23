@@ -145,10 +145,10 @@ internal sealed class BackupList : UserControl
 
     private static Control Line(BackupVersion version, string of)
     {
-        var isWhole = version.Warnings == 0;
+        var isWhole = version is { Warnings: 0, IsDamaged: false };
         var row = Ui.Row(Ui.Glyph(isWhole ? "check-circle" : "alert", isWhole ? "Mat.Success" : "Mat.Warning"), Ui.When(version.Date),
             of + F("{0}, davon {1} neu", "{0}, {1} of it new", Ui.Size(version.Bytes), Ui.Size(version.StoredBytes)),
-            Ui.Text(isWhole ? T("Gesichert", "Backed up") : version.Warnings == 1 ? T("1 Hinweis", "1 note") : F("{0:N0} Hinweise", "{0:N0} notes", version.Warnings), "MatText.Muted", wraps: false));
+            Ui.Text(version.IsDamaged ? T("Beschädigt", "Damaged") : isWhole ? T("Gesichert", "Backed up") : version.Warnings == 1 ? T("1 Hinweis", "1 note") : F("{0:N0} Hinweise", "{0:N0} notes", version.Warnings), "MatText.Muted", wraps: false));
         row.Margin = new Thickness(10, 9);
         return row;
     }

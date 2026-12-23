@@ -14,7 +14,7 @@ public sealed class Backups : IAsyncDisposable
 
     public Backups(MatBuApp app, TimeProvider? time = null, bool isAutomatic = true)
     {
-        (_app, _time) = (app, time ?? TimeProvider.System);
+        (_app, _time) = (app, time ?? app.Time);
         _jobs = [.. app.Settings.Read().Jobs.Select(job => Watch(job.Id))];
         _clock = isAutomatic ? RunClockAsync() : Task.CompletedTask;
     }
