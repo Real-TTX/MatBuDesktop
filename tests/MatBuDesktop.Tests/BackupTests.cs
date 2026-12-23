@@ -1,59 +1,28 @@
 using System.Security.Cryptography;
-using MatBu.Data;
-using MatBu.Logic;
-using MatBu.Models;
 using MatBu.Services.Repository;
 using MatBuDesktop.Core.Business;
-using MatBuDesktop.Core.Infrastructure;
 using MatBuDesktop.Core.Server;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace MatBuDesktop.Tests;
 
 public sealed class BackupTests : IDisposable
 {
-    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "matbu-client-" + Guid.NewGuid().ToString("N"))).FullName;
-    private readonly WebApplicationFactory<PersistentStore> _site;
-    private readonly Line _line;
+    private readonly TestServer _server = new();
+    private readonly string _data;
 
-    public BackupTests()
-    {
-        Environment.SetEnvironmentVariable("MATBU_DATA_PATH", Path.Combine(_root, "server"));
-        Environment.SetEnvironmentVariable("MATBU_PROXMOX_PORT", "0");
-        _site = new WebApplicationFactory<PersistentStore>().WithWebHostBuilder(host => host.UseContentRoot(Directory.CreateDirectory(Path.Combine(_root, "site")).FullName));
-        _line = new Line(_site.Server.CreateHandler());
-        Store.Update(data => data.Objects.Add(new BackupObject { Id = 91, Name = "Archiv", Kind = ObjectKind.LocalFolder, Direction = ObjectDirection.Both, Location = Directory.CreateDirectory(Path.Combine(_root, "archiv")).FullName, InstanceId = 1 }));
-        DesktopLogic.SaveProfile(Admin, 0, new DesktopProfileInput(true, 91, 0, "30 Tage", 3, 0, ""));
-    }
+    public BackupTests() => _data = Directory.CreateDirectory(_server.Folder("")).FullName.TrimEnd(Path.DirectorySeparatorChar);
 
-    private PersistentStore Store => _site.Services.GetRequiredService<PersistentStore>();
-    private Biz Admin => new(Store, Store.Query(data => data.Users.First(user => user.Role == UserRole.Admin)), _site.Services);
+    public void Dispose() => _server.Dispose();
 
-    public void Dispose()
-    {
-        _site.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-    }
-
-    private string Write(string path, int length)
-    {
-        var file = Path.Combine(_root, "daten", path);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllBytes(file, RandomNumberGenerator.GetBytes(length));
-        return file;
-    }
-
-    private MatBuApp Start() => new(new AppPaths(Path.Combine(_root, "client")) { IsSeparate = true }, "test", _line);
+    private string Write(string path, int length) => _server.Write(path, length);
+    private MatBuApp Start() => _server.Start();
 
     private async Task<MatBuApp> ConnectAsync()
     {
         var app = Start();
-        await app.ConnectAsync("http://localhost", start => { DesktopLogic.Connect(Admin, start.UserCode); return Task.CompletedTask; }, default);
-        app.Settings.Update(settings => settings with { Folders = [Path.Combine(_root, "daten")] });
+        await app.ConnectAsync("http://localhost", start => { _server.Confirm(start.UserCode); return Task.CompletedTask; }, default);
+        app.Settings.Update(settings => settings with { Folders = [_data] });
         return app;
     }
 
@@ -68,14 +37,14 @@ public sealed class BackupTests : IDisposable
         {
             // The line dies in the middle, and before it comes back somebody switches the computer off.
             using var off = new CancellationTokenSource();
-            _line.BreakAfter("put", 2);
+            _server.Way.BreakAfter("put", 2);
             var waits = new Progress(item => { if (item.Stage == BackupStage.Waiting) off.Cancel(); });
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new BackupService(app) { Patience = TimeSpan.FromSeconds(1) }.RunAsync(waits, off.Token));
             runId = app.State.Read().RunId;
             Assert.NotEmpty(runId);
         }
 
-        _line.Repair();
+        _server.Way.Repair();
         using var again = Start();
         var result = await new BackupService(again).RunAsync(null, default);
         Assert.Equal((BackupOutcome.Completed, 14L, 0L), (result.Outcome, result.Details!.Snapshot.Stats.Files, result.Details.WarningCount));
@@ -83,8 +52,8 @@ public sealed class BackupTests : IDisposable
         Assert.Empty(again.State.Read().RunId);
 
         var computer = Assert.Single(await again.Client().ComputersAsync(default));
-        await new RestoreService(again).RunAsync(Assert.Single(computer.Versions).Id, [], Path.Combine(_root, "zurück"), null, default);
-        Assert.Equal(Hashes(Path.Combine(_root, "daten")), Hashes(Path.Combine(_root, "zurück", ComputerPaths.ToBackup(Path.Combine(_root, "daten")))));
+        await new RestoreService(again).RunAsync(Assert.Single(computer.Versions).Id, [], Path.Combine(_data + "-zurück"), null, default);
+        Assert.Equal(Hashes(_data), Hashes(Path.Combine(_data + "-zurück", ComputerPaths.ToBackup(_data))));
     }
 
     [Fact]
@@ -94,7 +63,7 @@ public sealed class BackupTests : IDisposable
         using var app = await ConnectAsync();
         using (new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             await Assert.ThrowsAsync<AlreadyRunningException>(() => new BackupService(app).RunAsync(null, default));
-        await DesktopLogic.DisconnectAsync(Admin, Store.Query(data => data.DesktopDevices.Single().Id));
+        _server.DisconnectAll();
         Assert.True((await Assert.ThrowsAsync<MatBuException>(() => new BackupService(app).RunAsync(null, default))).IsDisconnected);
     }
 
@@ -104,14 +73,55 @@ public sealed class BackupTests : IDisposable
         Write("behalten/a.txt", 5);
         Write("behalten/Thumbs.db", 5);
         Write("cache/b.txt", 5);
-        var folder = Path.Combine(_root, "daten");
-        await using var source = new ComputerSource("PC", [folder, Path.Combine(folder, "behalten"), Path.Combine(_root, "gibt es nicht")], [Path.Combine(folder, "cache")]);
+        var folder = _data;
+        await using var source = new ComputerSource("PC", [folder, Path.Combine(folder, "behalten"), Path.Combine(Path.GetDirectoryName(_data)!, "gibt es nicht")], [Path.Combine(folder, "cache")]);
         var found = new List<SourceEntry>();
         await foreach (var item in source.ScanAsync(default)) found.Add(item);
         Assert.Equal(["a.txt"], found.Where(item => item.Entry.Type == EntryType.File && item.Error is null).Select(item => item.Entry.Name));
         // A chosen folder that is missing is told, so its last version stays.
         Assert.Equal("gibt es nicht", Assert.Single(found, item => item.Error is not null).Entry.Name);
         Assert.Equal(found.Select(item => item.Entry.Path).Distinct().Count(), found.Count);
+    }
+
+    [Fact]
+    public async Task By_itself_it_backs_up_when_it_is_time_and_not_while_it_is_paused()
+    {
+        Write("a.txt", 5);
+        using var app = await ConnectAsync();
+        var time = new Clock();
+        await using var backup = new ComputerBackup(app, time, isAutomatic: false);
+        await backup.RefreshAsync(default);
+        Assert.True(backup.IsDue());
+        await RunAsync(backup);
+        Assert.Equal((ComputerState.Ready, false), (backup.Status.State, backup.IsDue()));
+        time.Now += TimeSpan.FromHours(4.1);
+        Assert.True(backup.IsDue());
+        backup.SetEvery(0);
+        Assert.False(backup.IsDue());
+        backup.SetEvery(1);
+        await backup.PauseAsync();
+        Assert.Equal((ComputerState.Paused, false), (backup.Status.State, backup.IsDue()));
+        // Starting by hand ends the pause; a failure waits a while before the next try.
+        using (new FileStream(Path.Combine(app.Paths.DataFolder, "backup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) await RunAsync(backup, isDone: false);
+        Assert.Equal((ComputerState.Failed, false), (backup.Status.State, backup.IsDue()));
+        time.Now += TimeSpan.FromMinutes(16);
+        Assert.True(backup.IsDue());
+        time.Now += TimeSpan.FromDays(8);
+        app.State.Update(state => state with { LastError = "" });
+        Assert.Equal(ComputerState.Overdue, backup.Status.State);
+    }
+
+    private static async Task RunAsync(ComputerBackup backup, bool isDone = true)
+    {
+        backup.Start();
+        for (var round = 0; round < 600 && backup.Status.Progress is not null; round++) await Task.Delay(50);
+        Assert.Equal(isDone, backup.Status.State == ComputerState.Ready);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     [Theory]
@@ -130,25 +140,5 @@ public sealed class BackupTests : IDisposable
     private sealed class Progress(Action<BackupProgress> report) : IProgress<BackupProgress>
     {
         public void Report(BackupProgress value) => report(value);
-    }
-
-    /// <summary>The way to MatBu, which can break.</summary>
-    private sealed class Line(HttpMessageHandler inner) : DelegatingHandler(inner)
-    {
-        private string _operation = "";
-        private int _left = int.MaxValue;
-        private volatile bool _isDown;
-
-        public void BreakAfter(string operation, int count) => (_operation, _left) = (operation, count);
-        public void Repair() => (_operation, _left, _isDown) = ("", int.MaxValue, false);
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (_operation.Length > 0 && request.RequestUri!.AbsolutePath.EndsWith("/" + _operation, StringComparison.Ordinal) && Interlocked.Decrement(ref _left) < 0) _isDown = true;
-            return _isDown ? throw new HttpRequestException("down") : await base.SendAsync(request, cancellationToken);
-        }
-
-        // The programs come and go, the line stays.
-        protected override void Dispose(bool disposing) { }
     }
 }

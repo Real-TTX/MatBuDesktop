@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The window and the icon next to the clock. The assembly is not called MatBu, because the server is; the packed program is MatBu.exe and MatBu.app. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
+    <AssemblyName>MatBuDesktop</AssemblyName>
+    <AssemblyTitle>MatBu</AssemblyTitle>
+    <RootNamespace>MatBuDesktop</RootNamespace>
+    <ApplicationIcon>Assets\matbu.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaVersion>11.3.22</AvaloniaVersion>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <SupportedOSPlatformVersion Condition="'$(OS)' == 'Windows_NT'">10.0.17763.0</SupportedOSPlatformVersion>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Include="MatDesktop.MatLanguage" Static="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MatBuDesktop.Core\MatBuDesktop.Core.csproj" />
+    <InternalsVisibleTo Include="MatBuDesktop.Tests" />
+    <AvaloniaResource Include="Assets\*.png;Assets\*.ico" />
+  </ItemGroup>
+
+</Project>

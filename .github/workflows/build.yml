@@ -30,6 +30,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build
-        run: dotnet build src/MatBuDesktop.Cli -c Release
+        run: |
+          dotnet build src/MatBuDesktop.Cli -c Release
+          dotnet build src/MatBuDesktop -c Release
       - name: Test
         run: dotnet test tests/MatBuDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"

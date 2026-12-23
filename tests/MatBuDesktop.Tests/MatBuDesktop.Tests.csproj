@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.22" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.13" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
@@ -18,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MatBuDesktop.Core\MatBuDesktop.Core.csproj" />
+    <ProjectReference Include="..\..\src\MatBuDesktop\MatBuDesktop.csproj" />
     <ProjectReference Include="..\..\server\MatBu.csproj" />
   </ItemGroup>
 

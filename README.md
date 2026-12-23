@@ -2,7 +2,7 @@
 
 MatBu für Windows und macOS: sichert Ordner des eigenen Computers auf ein [MatBu](https://github.com/Real-TTX/MatBu), ohne Freigabe auf dem Rechner.
 
-**Stand:** Der Kern ist da (verbinden, sichern, nach einem Abbruch weitermachen, wiederherstellen) und läuft über die Kommandozeile. Fenster, Infobereich, Zeitplan und Setup fehlen noch, ebenso Dateien, die gerade ein anderes Programm geöffnet hält. Der Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
+**Stand:** Das Fenster und das Symbol im Infobereich sind da: verbinden, Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; alle paar Stunden sichert MatBu von selbst. Es fehlen noch Setup, Start mit dem Computer, Updates und Dateien, die gerade ein anderes Programm geöffnet hält. Der Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
 
 ## Aufbau
 
@@ -10,14 +10,20 @@ MatBu für Windows und macOS: sichert Ordner des eigenen Computers auf ein [MatB
 | --- | --- |
 | `server/` | MatBu als Submodul. Benutzt wird nur `server/MatBu.Repository`: derselbe Code zerlegt Dateien auf dem Server und hier in Blöcke. |
 | `src/MatBuDesktop.Core` | Modelle, Geschäftslogik, Weg zum Server; keine Oberfläche |
+| `src/MatBuDesktop` | Fenster und Infobereich (Avalonia, `MatDesktop/` ist eine Kopie und wird dort nicht geändert) |
 | `src/MatBuDesktop.Cli` | `matbu` für die Kommandozeile |
 
 ## Bauen und ausprobieren
 
 ```powershell
 git clone --recurse-submodules https://github.com/Real-TTX/MatBuDesktop.git
-dotnet build src/MatBuDesktop.Cli -c Release
+dotnet run --project src/MatBuDesktop
+dotnet test tests/MatBuDesktop.Tests
 ```
+
+Die Tests gehen einmal durch das ganze Fenster, gegen das echte MatBu aus `server/`. Mit `MATBU_SHOTS=<Ordner>` legen sie Bilder aller Seiten ab. Echte Ordner des Rechners bekommen sie nie zu sehen (`FoldersPage.Known`).
+
+Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 
 `matbu connect <Adresse>` zeigt eine Adresse und einen Code; dort im Browser anmelden und bestätigen. Dann `matbu folders <Ordner> …`, `matbu backup`, `matbu versions`, `matbu restore <Version> <Zielordner>`. Mit `MATBU_DATA_DIR` benutzt MatBu einen eigenen Datenordner.
 
