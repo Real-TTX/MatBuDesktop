@@ -13,7 +13,8 @@ internal static class Program
     {
         // "Restart now" of the setting Language: the new process waits until the old one has ended.
         args = MatDesktop.MatRestart.WaitForPrevious(args);
-        if (OperatingSystem.IsMacOS()) Core.Platform.MacDisplay.WaitUntilOn();
+        // A Mac opens no window while its display sleeps (Avalonia cannot start): the start waits until somebody wakes it.
+        MatDesktop.MatDisplay.WaitUntilOn(args);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 

@@ -56,7 +56,7 @@ internal sealed class Updater : IDisposable
     }
 
     // On a Mac the new version could not start while the display sleeps, and the backups of the night would be missing.
-    private bool IsQuiet => !(OperatingSystem.IsMacOS() && MacDisplay.IsAsleep) && !_isWindowOpen() && _backups.Jobs.All(job => job.Status.State != JobState.Running);
+    private bool IsQuiet => MatDesktop.MatDisplay.IsOn && !_isWindowOpen() && _backups.Jobs.All(job => job.Status.State != JobState.Running);
 
     private async Task LookAsync()
     {
