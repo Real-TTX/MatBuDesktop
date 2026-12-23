@@ -2,7 +2,9 @@
 
 MatBu für Windows und macOS: sichert Ordner des eigenen Computers auf ein [MatBu](https://github.com/Real-TTX/MatBu), ohne Freigabe auf dem Rechner. Oder ganz ohne Server auf eine USB-Platte, ein NAS oder einen anderen Ordner.
 
-**Stand:** Das Fenster und das Symbol im Infobereich sind da: Ziel und Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; jede Sicherung hat ihren eigenen Zeitplan. Unter Windows ist das Programm zugleich sein Setup, für den Mac gibt es `MatBu.app`. Es fehlen noch Updates, Releases und Dateien, die gerade ein anderes Programm geöffnet hält. Ein Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
+**Stand:** Das Fenster und das Symbol im Infobereich sind da: Ziel und Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; jede Sicherung hat ihren eigenen Zeitplan. Unter Windows ist das Programm zugleich sein Setup, für den Mac gibt es `MatBu.app`. MatBu aktualisiert sich selbst, nie während einer Sicherung. Es fehlen noch die erste Release und Dateien, die gerade ein anderes Programm geöffnet hält. Ein Server braucht den Stand mit „Computer von Personen“ (`/api/desktop/v1`).
+
+![Übersicht mit zwei Sicherungen](docs/images/overview-light.png)
 
 ## Aufbau
 
@@ -21,7 +23,7 @@ dotnet run --project src/MatBuDesktop
 dotnet test tests/MatBuDesktop.Tests
 ```
 
-Die Tests gehen einmal durch das ganze Fenster, gegen das echte MatBu aus `server/`. Mit `MATBU_SHOTS=<Ordner>` legen sie Bilder aller Seiten ab. Echte Ordner des Rechners bekommen sie nie zu sehen (`JobPage.Known`).
+Die Tests gehen einmal durch das ganze Fenster, gegen das echte MatBu aus `server/`. Mit `MATBU_SHOTS=<Ordner>` legen sie Bilder aller Seiten ab; `scripts/shots.ps1` macht die in `docs/images` neu, ohne Namen und Pfade des Rechners. Echte Ordner des Rechners bekommen sie nie zu sehen (`JobPage.Known`).
 
 Pakete:
 
@@ -30,6 +32,12 @@ dotnet publish src/MatBuDesktop -c Release -r win-x64 -o publish
 ```
 
 `publish/MatBuDesktop.exe` ist das Setup (`--quiet --start`, `--update`, `--uninstall --quiet` ohne Fragen). Auf dem Mac mit `-r osx-arm64` und danach `scripts/package-macos.sh`.
+
+### Release
+
+`.github/workflows/build.yml` baut, prüft und packt bei jedem Push. **Veröffentlicht wird nur von `main`**: Ein Push dorthin erneuert `release-channel` (dort sehen MatBu und MatLauncher nach) und legt `v<Version>` an. Auf jedem anderen Branch bleiben die Pakete am Lauf der Actions hängen (`packages-windows`, `packages-macos`).
+
+MatBu sieht alle sechs Stunden nach, prüft die Prüfsumme und tauscht sich aus, wenn kein Fenster offen ist und keine Sicherung läuft. Hat MatLauncher es installiert, kommen die Updates von dort.
 
 Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 

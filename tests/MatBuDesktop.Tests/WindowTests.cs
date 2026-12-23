@@ -8,7 +8,7 @@ using Xunit;
 
 namespace MatBuDesktop.Tests;
 
-/// <summary>The whole way through the window against a real MatBu, without a screen. MATBU_SHOTS = a folder for pictures of every page.</summary>
+/// <summary>The whole way through the window against a real MatBu, without a screen. MATBU_SHOTS = a folder for pictures of every page; scripts/shots.ps1 takes the ones of the README.</summary>
 public sealed class WindowTests
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
@@ -17,6 +17,8 @@ public sealed class WindowTests
     [InlineData("de"), InlineData("en")]
     public async Task Connect_choose_back_up_and_restore(string language)
     {
+        // The pictures are taken in one language: both would use the same place.
+        if (Environment.GetEnvironmentVariable("MATBU_SHOTS_DATA") is { Length: > 0 } && language != "de") return;
         using var server = new TestServer();
         server.Write("Dokumente/Rechnungen/Strom Dezember.pdf", 96_000);
         server.Write("Dokumente/Mietvertrag.pdf", 1_900_000);
@@ -26,6 +28,7 @@ public sealed class WindowTests
         Assert.True(await session.Dispatch(async () =>
         {
             App.UseLanguage(language);
+            if (Environment.GetEnvironmentVariable("MATBU_SHOTS_THEME") == "dark") Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
             JobPage.Known = () => [];
             using var core = server.Start();
             await using var backups = new Backups(core, isAutomatic: false);
@@ -48,7 +51,7 @@ public sealed class WindowTests
             var connect = Assert.IsType<ConnectPage>(window.Current);
             var asked = new TaskCompletionSource<string>();
             ConnectPage.OpenBrowser = asked.SetResult;
-            connect.Address = "http://localhost";
+            connect.Address = "https://matbu.example.com";
             connect.Connect();
             var address = await asked.Task.WaitAsync(TimeSpan.FromSeconds(20));
             await Shot("2-code");

@@ -32,7 +32,8 @@ public sealed class TestServer : IDisposable
     private PersistentStore Store => _site.Services.GetRequiredService<PersistentStore>();
     private Biz Admin => new(Store, Store.Query(data => data.Users.First(user => user.Role == UserRole.Admin)), _site.Services);
 
-    public string Folder(string name) => Path.Combine(_root, "daten", name);
+    /// <summary>MATBU_SHOTS_DATA: a place of its own for the files, whose path may stand in a picture.</summary>
+    public string Folder(string name) => Path.Combine(Environment.GetEnvironmentVariable("MATBU_SHOTS_DATA") is { Length: > 0 } data ? data : Path.Combine(_root, "daten"), name);
 
     public string Write(string path, int length)
     {

@@ -190,7 +190,7 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
         var state = app.StateOf(job.Id);
         if (state.Read() is { RepositoryId.Length: > 0 } known) return await app.Repositories.OpenAsync(Root, known.RepositoryFolder, known.RepositoryId, isReadOnly: false, mayCreate: false, cancellationToken);
         if (!mayCreate) throw new RepositoryException(T("Hier liegt noch keine Sicherung.", "There is no backup here yet."));
-        var computer = string.Concat(Environment.MachineName.Split('.')[0].Select(letter => char.IsLetterOrDigit(letter) || letter is '-' or '_' ? letter : '-'));
+        var computer = string.Concat(MatBuApp.ComputerName.Select(letter => char.IsLetterOrDigit(letter) || letter is '-' or '_' ? letter : '-'));
         for (var number = 1; ; number++)
         {
             var name = number == 1 ? computer : $"{computer}-{number}";
@@ -265,7 +265,7 @@ public sealed class FolderRepositories(string dataFolder, ILoggerFactory logs, T
         description ??= await RepositoryEngine.CreateAsync(storage, name, time.GetUtcNow(), cancellationToken);
         return await RepositoryEngine.OpenAsync(storage, description, new RepositoryOptions
         {
-            DataFolder = Path.Combine(dataFolder, "repositories", description.Id + (isReadOnly ? "-read" : "")), InstanceId = InstanceId(), InstanceName = Environment.MachineName, Name = name, ReadOnly = isReadOnly, AllowCreate = mayCreate, Clock = time,
+            DataFolder = Path.Combine(dataFolder, "repositories", description.Id + (isReadOnly ? "-read" : "")), InstanceId = InstanceId(), InstanceName = MatBuApp.ComputerName, Name = name, ReadOnly = isReadOnly, AllowCreate = mayCreate, Clock = time,
             // The run itself waits as long as it takes and says so.
             Patience = TimeSpan.FromSeconds(30)
         }, logs.CreateLogger<RepositoryEngine>(), cancellationToken);

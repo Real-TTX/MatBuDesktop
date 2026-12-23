@@ -26,7 +26,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
     private readonly IReadOnlyList<string> _excluded = job.IsLocal && job.Folders.Any(folder => ComputerPaths.IsInside(job.Target, folder)) ? [.. job.Excluded, Path.Combine(job.Target, FolderPlace.Folder)] : job.Excluded;
     private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(5);
     private readonly ILogger _logger = app.LogFor<BackupService>();
-    private readonly SourceBackup _backup = new(new SnapshotBuilder(app.LogFor<SnapshotBuilder>()), app.Paths.DataFolder, Environment.MachineName, app.Version);
+    private readonly SourceBackup _backup = new(new SnapshotBuilder(app.LogFor<SnapshotBuilder>()), app.Paths.DataFolder, MatBuApp.ComputerName, app.Version);
 
     /// <summary>How long a request is repeated before the run starts a new session, and the longest pause between two attempts.</summary>
     public TimeSpan Patience { get; init; } = TimeSpan.FromMinutes(5);
@@ -80,7 +80,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
         await using var start = await _place.StartAsync(runId, Patience, cancellationToken);
         if (start.Session is not { } session) return new BackupResult(start.State == "completed" ? BackupOutcome.Completed : BackupOutcome.Cancelled);
 
-        ComputerSource Open() => new(Environment.MachineName, job.Folders, _excluded);
+        ComputerSource Open() => new(MatBuApp.ComputerName, job.Folders, _excluded);
         ComputerSource? source = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var latest = new Latest(details => { moved(); progress?.Report(new BackupProgress(BackupStage.Running, details)); });
@@ -88,7 +88,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
         SnapshotRunResult result;
         try
         {
-            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = job.IsLocal ? $"{Environment.MachineName.Split('.')[0]} · {job.Name}" : Environment.MachineName }, session, latest, stop.Token);
+            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = job.IsLocal ? $"{MatBuApp.ComputerName} · {job.Name}" : MatBuApp.ComputerName }, session, latest, stop.Token);
         }
         catch (OperationCanceledException) when (latest.IsCancelled && !cancellationToken.IsCancellationRequested)
         {

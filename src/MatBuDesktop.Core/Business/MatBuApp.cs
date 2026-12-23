@@ -25,6 +25,9 @@ public sealed class MatBuApp : IDisposable
         Repositories = new FolderRepositories(paths.DataFolder, _logs, Time);
     }
 
+    /// <summary>What people call this computer; MATBU_COMPUTER_NAME gives it another one, for example for pictures.</summary>
+    public static string ComputerName { get; } = Environment.GetEnvironmentVariable("MATBU_COMPUTER_NAME") is { Length: > 0 } name ? name : Environment.MachineName.Split('.')[0];
+
     public AppPaths Paths { get; }
     public string Version { get; }
     public TimeProvider Time { get; }
@@ -41,7 +44,7 @@ public sealed class MatBuApp : IDisposable
     /// <summary>What MatBu shows about this computer.</summary>
     public object Describe() => new
     {
-        deviceName = Environment.MachineName.Split('.')[0],
+        deviceName = ComputerName,
         platform = OperatingSystem.IsMacOS() ? "macos" : "windows",
         systemVersion = OperatingSystem.IsMacOS() ? "macOS " + Environment.OSVersion.Version.ToString(2) : RuntimeInformation.OSDescription.Replace("Microsoft ", ""),
         appVersion = Version

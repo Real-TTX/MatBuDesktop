@@ -15,7 +15,7 @@ internal sealed class OverviewPage : Page
     private readonly List<JobCard> _cards;
     private readonly BackupList _list;
 
-    public OverviewPage(MainWindow window) : base(window, T("Übersicht", "Overview"), Environment.MachineName.Split('.')[0])
+    public OverviewPage(MainWindow window) : base(window, T("Übersicht", "Overview"), MatBuApp.ComputerName)
     {
         _cards = [.. window.Backups.Jobs.Select(job => new JobCard(window, job))];
         _list = new BackupList(window, 3);
