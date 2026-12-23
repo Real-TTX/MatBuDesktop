@@ -23,7 +23,7 @@ public sealed record InstallChoices(bool? DesktopShortcut = null, bool? Autostar
 [SupportedOSPlatform("windows")]
 public sealed class Installation(InstallPlaces places, string version, Func<bool> askToEnd)
 {
-    public const string Uninstall = "--uninstall", Quiet = "--quiet", Update = "--update", Start = "--start";
+    public const string Uninstall = "--uninstall", Quiet = "--quiet", Update = "--update", Start = "--start", Show = "--show";
 
     public string ProgramFolder => places.ProgramFolder;
     public string Executable => Path.Combine(places.ProgramFolder, "MatBu.exe");

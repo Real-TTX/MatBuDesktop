@@ -1,5 +1,9 @@
 name: build
 
+# Every push builds, tests and packs. Only a push to main (or a run started by hand there) is published:
+#   release-channel : always the last release, where MatBu itself and MatLauncher look for updates
+#   v<version>      : every release for itself
+
 on:
   push:
     branches: [main, dev, 'work/**']
@@ -8,13 +12,32 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
+  # One version for all packages, also when the jobs run across midnight.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+      props: ${{ steps.version.outputs.props }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          number() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" Directory.Build.props; }
+          date=$(date -u +%Y%m%d)
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then channel=release; version="$(number MatBuMajor).$(number MatBuMinor).$GITHUB_RUN_NUMBER-$date"
+          else channel=nightly; version="nightly-$GITHUB_RUN_NUMBER-$date"; fi
+          { echo "channel=$channel"; echo "version=$version"; echo "props=-p:Channel=$channel -p:BuildNumber=$GITHUB_RUN_NUMBER -p:BuildDate=$date"; } >> "$GITHUB_OUTPUT"
+          echo "$version" >> "$GITHUB_STEP_SUMMARY"
+
   test:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -43,14 +66,60 @@ jobs:
         if: matrix.system == 'windows'
         shell: pwsh
         run: |
-          dotnet publish src/MatBuDesktop -c Release -r win-x64 -o publish -p:Channel=nightly -p:BuildNumber=${{ github.run_number }}
+          dotnet publish src/MatBuDesktop -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
           Copy-Item publish/MatBuDesktop.exe MatBuSetup.exe
           "{0:N0} MB" -f ((Get-Item MatBuSetup.exe).Length / 1MB)
           ./scripts/check-setup.ps1 (Resolve-Path MatBuSetup.exe)
+      - uses: actions/upload-artifact@v4
+        if: matrix.system == 'windows'
+        with:
+          name: packages-windows
+          path: MatBuSetup.exe
+          retention-days: 3
       - name: MatBu.app
         if: matrix.system == 'macos'
         run: |
-          dotnet publish src/MatBuDesktop -c Release -r osx-arm64 -o publish -p:Channel=nightly -p:BuildNumber=${{ github.run_number }}
-          rm -rf packed && sh scripts/package-macos.sh publish osx-arm64 "nightly-${{ github.run_number }}" ${{ github.run_number }} packed
-          MATBU_DATA_DIR="$RUNNER_TEMP/matbu-start" packed/MatBu.app/Contents/MacOS/MatBu --background & app=$!
+          rm -rf publish packed
+          for rid in osx-arm64 osx-x64; do
+            dotnet publish src/MatBuDesktop -c Release -r $rid -o publish/$rid ${{ needs.version.outputs.props }}
+            sh scripts/package-macos.sh publish/$rid $rid "${{ needs.version.outputs.version }}" ${{ github.run_number }} packed/$rid
+          done
+          MATBU_DATA_DIR="$RUNNER_TEMP/matbu-start" packed/osx-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)/MatBu.app/Contents/MacOS/MatBu --background & app=$!
           sleep 10; kill -0 $app; kill $app; grep "has started" "$RUNNER_TEMP"/matbu-start/logs/*; rm -rf "$RUNNER_TEMP/matbu-start"
+          mkdir packed/all && mv packed/osx-*/*.dmg packed/osx-*/*.zip packed/all/
+      - uses: actions/upload-artifact@v4
+        if: matrix.system == 'macos'
+        with:
+          name: packages-macos
+          path: packed/all/
+          retention-days: 3
+
+  release:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - name: List of the packages
+        run: sh scripts/write-manifest.sh packages "$VERSION" ${{ needs.version.outputs.channel }} ${{ github.run_number }} && ls -l packages
+      # The packages before their list: nobody reads of a package that is not there yet.
+      - name: Publish
+        if: needs.version.outputs.channel == 'release'
+        run: |
+          cd packages
+          gh release view release-channel > /dev/null 2>&1 || gh release create release-channel --target "$GITHUB_SHA" --title MatBu --notes "Immer die neueste Version. Windows: MatBuSetup.exe. Mac: MatBu-macOS-arm64.dmg (Apple Silicon) oder -x64.dmg (Intel). Installierte Versionen aktualisieren sich von hier aus selbst."
+          gh release upload release-channel MatBuSetup.exe MatBu-macOS-*.dmg MatBu-macOS-*.zip --clobber
+          gh release upload release-channel matbu-update.json --clobber
+          gh release edit release-channel --title "MatBu $VERSION (neueste Version)"
+          mv MatBuSetup.exe "MatBuSetup-$VERSION.exe"; for arch in arm64 x64; do mv MatBu-macOS-$arch.dmg "MatBu-$VERSION-macOS-$arch.dmg"; done
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MatBu $VERSION" --generate-notes "MatBuSetup-$VERSION.exe" MatBu-$VERSION-macOS-*.dmg

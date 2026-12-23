@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs a published MatBu into MatBu.app and a disk image.
+# Packs a published MatBu into MatBu.app, a disk image and a ZIP.
 #   scripts/package-macos.sh <publish folder> <osx-arm64|osx-x64> <version> <build number> <output folder>
 set -eu
 publish="$1"; rid="$2"; version="$3"; build="$4"; out="$5"
@@ -59,4 +59,6 @@ for attempt in 1 2 3 4 5; do
   sleep $((attempt * 5))
 done
 cp -R "$app" "$out/"
+# For the updates in the app and for MatLauncher.
+ditto -c -k --keepParent "$app" "$out/MatBu-macOS-${rid#osx-}.zip"
 ls -l "$out"

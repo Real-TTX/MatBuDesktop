@@ -9,6 +9,7 @@ public sealed record AppSettings
     public IReadOnlyList<BackupJob> Jobs { get; init; } = [];
     /// <summary>"de", "en" or empty for the language of the system.</summary>
     public string Language { get; init; } = "";
+    public bool UpdatesItself { get; init; } = true;
 }
 
 /// <summary>What is backed up, where to and how often.</summary>

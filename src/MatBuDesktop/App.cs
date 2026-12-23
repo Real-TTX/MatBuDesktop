@@ -14,6 +14,7 @@ public sealed class App : Application
     public const string ProductName = "MatBu", Accent = "#0b7f8a";
     private MatBuApp? _core;
     private Backups? _backups;
+    internal Updater? Updater { get; private set; }
     private TrayIcon? _tray;
     private MainWindow? _window;
     private MatSingleInstance? _instance;
@@ -24,6 +25,8 @@ public sealed class App : Application
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     public static string Channel { get; } = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "MatBuChannel")?.Value ?? "local";
+
+    public static int Build { get; } = int.TryParse(Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "MatBuBuildNumber")?.Value, out var build) ? build : 0;
 
     /// <summary>Sent by a setup to the running program.</summary>
     private const string Exit = "--exit";
@@ -63,7 +66,7 @@ public sealed class App : Application
             else
             {
                 installation.Install(Environment.ProcessPath!, new InstallChoices(), _ => { });
-                if (args.Contains(Installation.Update) || args.Contains(Installation.Start)) installation.StartInstalled(Program.Background);
+                if (args.Contains(Installation.Update) || args.Contains(Installation.Start)) installation.StartInstalled(args.Contains(Installation.Show) ? "" : Program.Background);
             }
             end(0);
         }
@@ -111,6 +114,7 @@ public sealed class App : Application
         _core = new MatBuApp(paths, Version);
         UseLanguage(_core.Settings.Read().Language);
         _backups = new Backups(_core);
+        Updater = new Updater(_core, _backups, () => _window is not null);
         _tray = new TrayIcon(this, _backups, paths);
         _core.LogFor<App>().LogInformation("MatBu {Version} has started", Version);
         if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
@@ -143,6 +147,7 @@ public sealed class App : Application
         _isEnding = true;
         _window?.Close();
         _tray?.Dispose();
+        Updater?.Dispose();
         if (_backups is not null) await _backups.DisposeAsync();
         _core?.Dispose();
         _instance?.Dispose();
