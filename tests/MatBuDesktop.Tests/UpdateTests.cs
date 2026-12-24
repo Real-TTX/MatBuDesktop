@@ -65,7 +65,7 @@ public sealed class UpdateTests : IDisposable
         foreach (var (package, expected) in new[] { ("kaputt.zip", "alt"), ("neu.zip", "neu") })
         {
             // Nothing is opened: the two are no programs. That "open" fails is no matter here.
-            using (var process = At(6).ReplaceBundle(Path.Combine(_root, package), bundle, waitFor: int.MaxValue, withWindow: false)!) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            using (var process = Process.Start(new ProcessStartInfo("/bin/sh", At(6).ReplaceBundle(Path.Combine(_root, package), bundle, waitFor: int.MaxValue, withWindow: false)) { UseShellExecute = false })!) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
             Assert.Equal(expected, File.ReadAllText(Path.Combine(bundle, "Contents", "Resources", "wert.txt")));
             Assert.False(Directory.Exists(bundle + ".old"));
             Assert.False(File.Exists(Path.Combine(_root, package)));
@@ -82,6 +82,20 @@ public sealed class UpdateTests : IDisposable
             RunAsync("/usr/bin/codesign", "--force", "--deep", "--sign", "-", app).GetAwaiter().GetResult();
             return app;
         }
+    }
+
+    /// <summary>launchd kills the process group of a job that ends (MatBu started at sign-in), the login window sends SIGTERM to what a program of the Dock leaves.</summary>
+    [Fact]
+    public async Task On_a_Mac_the_script_of_an_update_has_its_own_process_group_and_ignores_the_end_signal()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        Directory.CreateDirectory(_root);
+        string script = Path.Combine(_root, "anna's script.sh"), answer = Path.Combine(_root, "answer");
+        await File.WriteAllTextAsync(script, "kill -TERM $$\necho $$ $(ps -o pgid= -p $$) > \"$1.new\"; mv \"$1.new\" \"$1\"\n");
+        Updates.StartDetached([script, answer]);
+        for (var waited = Stopwatch.StartNew(); !File.Exists(answer) && waited.Elapsed < TimeSpan.FromSeconds(20);) await Task.Delay(50);
+        var ids = (await File.ReadAllTextAsync(answer)).Split(' ', StringSplitOptions.TrimEntries);
+        Assert.Equal(ids[0], ids[1]);
     }
 
     private static async Task RunAsync(string program, params string[] arguments)

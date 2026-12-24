@@ -82,14 +82,26 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
         logger.LogInformation("Updating with {Package}", package);
         if (OperatingSystem.IsWindows())
             Process.Start(new ProcessStartInfo(package, withWindow ? [Installation.Update, Installation.Show] : [Installation.Update]) { UseShellExecute = false, WorkingDirectory = Folder })?.Dispose();
-        else ReplaceBundle(package, BundleOf(Environment.ProcessPath!) ?? throw new InvalidOperationException("MatBu does not run as an app."), Environment.ProcessId, withWindow)?.Dispose();
+        else StartDetached(ReplaceBundle(package, BundleOf(Environment.ProcessPath!) ?? throw new InvalidOperationException("MatBu does not run as an app."), Environment.ProcessId, withWindow));
     }
 
     /// <summary>"/Applications/MatBu.app" of the program inside of it.</summary>
     public static string? BundleOf(string? program) => program?.IndexOf(".app/Contents/MacOS/", StringComparison.Ordinal) is > 0 and var at ? program[..(at + 4)] : null;
 
-    /// <summary>The old app stays until the new one is in its place, and comes back when that does not work.</summary>
-    internal Process? ReplaceBundle(string package, string bundle, int waitFor, bool withWindow)
+    /// <summary>
+    /// Starts a script so that it outlives MatBu. macOS ends what a program leaves behind: started at sign-in, MatBu is the job of a LaunchAgent, and launchd kills the rest of its process group (the
+    /// update was never installed and MatBu stayed away until the next sign-in); after a program of the Dock the login window sends SIGTERM about a second later. So the script gets a process group of
+    /// its own ("set -m"; bash by name: dash and zsh cannot do that without a terminal) and ignores SIGTERM. When the shell has ended, the script is on its own.
+    /// </summary>
+    internal static void StartDetached(string[] script)
+    {
+        using var shell = Process.Start(new ProcessStartInfo("/bin/bash", ["-c", "trap '' TERM; set -m; /bin/sh \"$@\" </dev/null >/dev/null 2>&1 &", "bash", .. script]) { UseShellExecute = false })!;
+        shell.WaitForExit();
+    }
+
+    /// <summary>Writes the script that puts the new app in the place of the old one: the old one stays until then, and comes back when that does not work.</summary>
+    /// <returns>The script and its arguments.</returns>
+    internal string[] ReplaceBundle(string package, string bundle, int waitFor, bool withWindow)
     {
         var script = Path.Combine(Folder, "update.sh");
         File.WriteAllText(script, """
@@ -104,7 +116,7 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
             [ -n "$4" ] && exec /usr/bin/open "$bundle" --args "$4"
             exec /usr/bin/open "$bundle"
             """.ReplaceLineEndings("\n") + "\n");
-        return Process.Start(new ProcessStartInfo("/bin/sh", [script, package, bundle, waitFor.ToString(System.Globalization.CultureInfo.InvariantCulture), withWindow ? "" : Autostart.Argument]) { UseShellExecute = false });
+        return [script, package, bundle, waitFor.ToString(System.Globalization.CultureInfo.InvariantCulture), withWindow ? "" : Autostart.Argument];
     }
 
     private static bool IsSafe(UpdatePackage package) => package.File == Path.GetFileName(package.File) && package.Sha256.Length == 64
