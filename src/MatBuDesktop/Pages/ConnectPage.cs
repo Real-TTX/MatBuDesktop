@@ -20,8 +20,7 @@ internal sealed class ConnectPage : Page
 
     public ConnectPage(MainWindow window) : base(window, T("Mit deinem MatBu verbinden", "Connect to your MatBu"), T("Die Adresse bekommst du von deinem Admin.", "Your admin gives you the address."))
     {
-        Body.MaxWidth = 460;
-        Body.Margin = new Thickness(28, 70, 28, 24);
+        MaxPageWidth = 516;
         Body.Children.Insert(0, new Image { Source = Ui.Logo, Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Left });
         _address.Text = window.Core.Settings.Read().Server;
         _address.KeyDown += (_, pressed) => { if (pressed.Key == Key.Enter) Connect(); };

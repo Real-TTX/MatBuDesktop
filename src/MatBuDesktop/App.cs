@@ -24,6 +24,9 @@ public sealed class App : Application
 
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
+    /// <summary>Without the day of the build: the foot of the menu has no room for it, Info has all of it.</summary>
+    public static string ShortVersion { get; } = System.Text.RegularExpressions.Regex.Replace(Version, @"-\d{8}$", "");
+
     public static string Channel { get; } = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "MatBuChannel")?.Value ?? "local";
 
     public static int Build { get; } = int.TryParse(Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "MatBuBuildNumber")?.Value, out var build) ? build : 0;

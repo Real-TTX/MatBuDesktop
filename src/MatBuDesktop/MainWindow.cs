@@ -15,7 +15,7 @@ internal sealed class MainWindow : MatWindow
 {
     public enum Place { Overview, Restore, History, Settings, Target, Connect, Job }
 
-    private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.Version, Channel = App.Channel };
+    private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.ShortVersion, Channel = App.Channel };
     private readonly Dictionary<Place, MatNavItem> _items;
     private readonly ScrollViewer _host = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     private readonly MatIcon _stateIcon = Ui.Glyph("check", size: 16);
@@ -30,6 +30,8 @@ internal sealed class MainWindow : MatWindow
         (Title, Width, Height, MinWidth, MinHeight) = (App.ProductName, 1060, 720, 780, 520);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseOwnTitleBar();
+        _host.Use(BackgroundProperty, "Mat.Surface");
+        _account.Margin = new Thickness(10, 0, 0, 4);
 
         _stateText.FontWeight = FontWeight.SemiBold;
         _stateText.VerticalAlignment = VerticalAlignment.Center;
@@ -76,8 +78,8 @@ internal sealed class MainWindow : MatWindow
     /// <param name="with">What the page is about: the job to set up, or where to restore from.</param>
     public void Go(Place place, BackupJob? with = null)
     {
-        // Without a job there is nothing to look at yet.
-        if (place is Place.Overview or Place.History && Backups.Jobs.Count == 0) place = Place.Target;
+        // Without a job the overview is the first step: where to.
+        if (place == Place.Overview && Backups.Jobs.Count == 0) place = Place.Target;
         if (place != _place || with is not null || _page is null)
         {
             _place = place;
@@ -95,6 +97,13 @@ internal sealed class MainWindow : MatWindow
             _host.Offset = default;
         }
         Refresh();
+    }
+
+    /// <summary>Restores what another computer, or this one in earlier days, has put into a folder.</summary>
+    internal void RestoreFrom(string folder)
+    {
+        var target = FolderPlace.TargetOf(folder);
+        Go(Place.Restore, new BackupJob { Target = target, Name = Backups.NameOf(target) });
     }
 
     public void ShowInfo()
@@ -117,8 +126,6 @@ internal sealed class MainWindow : MatWindow
         _stateText.Text = text.Title;
         AutomationProperties.SetName(_stateText, text.Title);
         _account.Text = Core.Settings.Read().AccountName;
-        // Whoever has set up nothing yet sees only the next step.
-        _nav.IsVisible = Backups.Jobs.Count > 0 || Core.IsConnected;
         _nav.Select(_items.GetValueOrDefault(_place, _items[Place.Overview]));
         _page?.Refresh();
     }

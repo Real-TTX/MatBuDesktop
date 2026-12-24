@@ -36,6 +36,21 @@ public sealed class WindowTests
             window.Show();
             Assert.IsType<TargetPage>(window.Current);
             await Shot("0-target");
+            // The menu is there from the first start, every page of it leads somewhere and the version is readable.
+            var menu = Assert.Single(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<MatDesktop.MatNav>());
+            Assert.True(menu.IsEffectivelyVisible);
+            var version = Assert.IsType<TextBlock>(menu.VersionButton.Content);
+            Assert.DoesNotContain(version.TextLayout.TextLines, line => line.HasCollapsed);
+            window.Go(MainWindow.Place.Restore);
+            await Until(() => Texts(window).Contains(language == "de" ? "Es gibt noch keine Sicherung." : "There is no backup yet."));
+            await Shot("0-restore");
+            window.Go(MainWindow.Place.History);
+            Assert.IsType<HistoryPage>(window.Current);
+            await Until(() => Texts(window).Contains(language == "de" ? "Noch keine Sicherung." : "No backup yet."));
+            window.Go(MainWindow.Place.Settings);
+            await Shot("0-settings");
+            window.Go(MainWindow.Place.Overview);
+            Assert.IsType<TargetPage>(window.Current);
             window.Go(MainWindow.Place.Connect);
             await Shot("1-connect");
             if (OperatingSystem.IsWindows())
@@ -102,7 +117,7 @@ public sealed class WindowTests
             await backups.Jobs[0].PauseAsync();
             await Shot("13-away");
             Assert.Equal((JobState.Paused, JobState.Missing), (backups.Jobs[0].Status.State, backups.Jobs[1].Status.State));
-            target.Read(drive + " weg");
+            window.RestoreFrom(drive + " weg");
             await Until(() => Texts(window).Contains("Dokumente"));
             await Shot("14-only-restore");
             server.DisconnectAll();

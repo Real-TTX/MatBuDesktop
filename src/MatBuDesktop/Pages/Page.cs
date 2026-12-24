@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Server;
@@ -10,6 +11,8 @@ namespace MatBuDesktop.Pages;
 internal abstract class Page : UserControl
 {
     private readonly CancellationTokenSource _left = new();
+    /// <summary>The page starts next to the menu, also in a wide window.</summary>
+    private readonly ColumnDefinition _column = new(1, GridUnitType.Star) { MaxWidth = 956 };
     private readonly TextBlock _title = Ui.Text("", "MatText.PageTitle"), _intro = Ui.Text("", "MatText.Muted");
 
     protected Page(MainWindow window, string title, string intro = "")
@@ -17,12 +20,13 @@ internal abstract class Page : UserControl
         Window = window;
         SetTitle(title, intro);
         Message.Hide();
-        Body = new StackPanel { Spacing = 16, Margin = new Thickness(28, 22, 28, 24), MaxWidth = 900, Children = { new StackPanel { Spacing = 4, Children = { _title, _intro } }, Message } };
-        Content = Body;
+        Body = new StackPanel { Spacing = 16, Margin = new Thickness(28, 22, 28, 24), Children = { new StackPanel { Spacing = 4, Children = { _title, _intro } }, Message } };
+        Content = new Grid { ColumnDefinitions = { _column }, Children = { Body } };
     }
 
     protected MainWindow Window { get; }
     protected StackPanel Body { get; }
+    protected double MaxPageWidth { set => _column.MaxWidth = value; }
     protected InfoBar Message { get; } = new();
     /// <summary>Ends with the page.</summary>
     protected CancellationToken Left => _left.Token;
@@ -38,6 +42,12 @@ internal abstract class Page : UserControl
     public virtual void Refresh() { }
 
     public virtual void Leave() => _left.Cancel();
+
+    protected Task PickFolderAsync(string title, Action<string> then) => TryAsync(async () =>
+    {
+        var picked = await Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } folder) then(folder);
+    });
 
     /// <summary>Runs what a button does; what goes wrong is said on the page.</summary>
     protected async Task TryAsync(Func<Task> work)

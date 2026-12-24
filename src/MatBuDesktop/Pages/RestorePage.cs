@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Platform.Storage;
 using MatBu.Services.Repository;
 using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
@@ -29,7 +28,7 @@ internal sealed class RestorePage : Page
     /// <param name="from">A folder with backups that belongs to no job of this computer.</param>
     public RestorePage(MainWindow window, BackupJob? from = null) : base(window, T("Wiederherstellen", "Restore"), T("Wähle Dateien oder Ordner und lege sie in einen Ordner deiner Wahl.", "Choose files or folders and put them into a folder of your choice."))
     {
-        _restore = Ui.Button("restore", T("In einen Ordner …", "Into a folder …"), () => _ = PickAsync(), isPrimary: true);
+        _restore = Ui.Button("restore", T("In einen Ordner …", "Into a folder …"), () => _ = PickFolderAsync(T("Wohin wiederherstellen?", "Restore into which folder?"), folder => _ = RestoreAsync(folder)), isPrimary: true);
         _cancel = Ui.Button("x", T("Abbrechen", "Cancel"), () => _run?.Cancel());
         _cancel.IsVisible = false;
         _count.VerticalAlignment = VerticalAlignment.Center;
@@ -39,13 +38,21 @@ internal sealed class RestorePage : Page
             _chosen.Clear();
             Go("");
         };
+        List<BackupJob> sources = [.. window.Backups.Jobs.Select(item => item.Job)];
+        if (window.Core.IsConnected && window.Backups.OfServer is null) sources.Add(new BackupJob { Name = "MatBu" });
+        if (from is not null) sources.Insert(0, from);
+        if (sources.Count == 0)
+        {
+            // Nothing set up here yet: the backup of an earlier computer can still be read.
+            Say(T("Es gibt noch keine Sicherung.", "There is no backup yet."));
+            var find = Ui.Button("folder", T("Sicherung öffnen …", "Open a backup …"), () => _ = PickFolderAsync(T("Wo liegt die Sicherung?", "Where is the backup?"), window.RestoreFrom), isPrimary: true);
+            Body.Children.AddRange([Ui.Card(_rows, 8), new WrapPanel { Children = { find } }]);
+            return;
+        }
         Body.Children.AddRange([
             new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _source, _computer, _version } }, _way, Ui.Card(_rows, 8), _bar,
             new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _restore, _cancel, _count } }]);
         Count();
-        List<BackupJob> sources = [.. window.Backups.Jobs.Select(item => item.Job)];
-        if (window.Core.IsConnected && window.Backups.OfServer is null) sources.Add(new BackupJob { Name = "MatBu" });
-        if (from is not null) sources.Insert(0, from);
         _source.ItemsSource = sources.Select(item => new Choice(item.Name, item)).ToList();
         _source.IsVisible = sources.Count > 1;
         _source.SelectionChanged += (_, _) => _ = TryAsync(LoadAsync);
@@ -177,12 +184,6 @@ internal sealed class RestorePage : Page
         _chosen.Add(path);
         Count();
     }
-
-    private Task PickAsync() => TryAsync(async () =>
-    {
-        var picked = await Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = T("Wohin wiederherstellen?", "Restore into which folder?") });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } folder) await RestoreAsync(folder);
-    });
 
     /// <summary>Into a new folder inside of the chosen one, so nothing that is there is replaced.</summary>
     internal Task RestoreAsync(string folder) => TryAsync(async () =>
