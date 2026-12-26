@@ -126,7 +126,7 @@ internal sealed class SettingsPage : Page
     }
 
     internal static string UpdateWords(Updater? updater) => LauncherLink.IsManaged ? T("MatLauncher hält MatBu aktuell.", "MatLauncher keeps MatBu up to date.")
-        : !Updater.CanUpdate ? MatVersion.LocalNote(App.Channel) ?? ""
+        : !Updater.CanUpdate ? MatVersion.LocalNote(App.Channel) ?? T("Diese Kopie ist nicht installiert. Lade neue Versionen von GitHub.", "This copy is not installed. Get new versions from GitHub.")
         : updater?.Found is { } found ? F("Version {0} ist verfügbar.", "Version {0} is available.", found.Version)
         : updater?.LastCheck is { } last ? F("MatBu ist aktuell. Zuletzt geprüft: {0}.", "MatBu is up to date. Last checked: {0}.", Ui.When(last))
         : T("Noch nicht geprüft.", "Not checked yet.");
