@@ -116,7 +116,7 @@ internal sealed class JobPage : Page
         var row = Ui.Row(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, Ui.Glyph("folder", "Mat.Accent") } }, name, folder, size);
         (row.Margin, row.Background) = (new Thickness(10, 7), Avalonia.Media.Brushes.Transparent);
         // A click anywhere on the line counts; the box itself has taken its own already.
-        row.Tapped += (_, tapped) => { if (!tapped.Handled && tapped.Source is Visual source && !box.IsVisualAncestorOf(source)) box.IsChecked = box.IsChecked != true; };
+        row.Tapped += (_, tapped) => { if (!tapped.Handled && tapped.Source is Visual source && source != box && !box.IsVisualAncestorOf(source)) box.IsChecked = box.IsChecked != true; };
         _boxes.Add((folder, box));
         _rows.Children.Add(row);
         box.IsCheckedChanged += (_, _) => Sum();

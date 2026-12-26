@@ -40,8 +40,8 @@ internal sealed class TargetsPage : Page
         _list.Table
             .AddColumn(T("Ziel", "Target"), "3*", NameCell)
             .AddColumn(T("Ort", "Location"), "3*", entry => MatTable.TextCell(entry.Address, "Mat.TextMuted"))
-            .AddColumn(T("Letzte Sicherung", "Last backup"), "150", entry => MatTable.TextCell(entry.Status?.LastBackup is { } last ? Ui.When(last) : "–"))
-            .AddColumn(T("Zustand", "State"), "210", StateCell);
+            .AddColumn(T("Letzte Sicherung", "Last backup"), "130", entry => MatTable.TextCell(entry.Status?.LastBackup is { } last ? Ui.When(last) : "–"))
+            .AddColumn(T("Zustand", "State"), "190", StateCell);
         _list.Table.EmptyText = T("Noch kein Ziel. Füge eines hinzu.", "No target yet. Add one.");
         _list.Table.ItemActivated += (_, _) => Edit();
         _list.Table.SelectionChanged += (_, _) => ShowActions();
