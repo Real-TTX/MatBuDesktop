@@ -30,6 +30,12 @@ internal sealed class Updater : IDisposable
     /// <summary>A build of a developer has nothing to look for, and what MatLauncher has installed it also keeps up to date.</summary>
     public static bool CanUpdate => App.Channel == Updates.Channel && App.StartsWithComputer is not null && !LauncherLink.IsManaged;
 
+    /// <summary>It has looked.</summary>
+    public event Action? Changed;
+
+    /// <summary>When it last got an answer.</summary>
+    public DateTimeOffset? LastCheck { get; private set; }
+
     /// <summary>The newer version that was found.</summary>
     public UpdateManifest? Found { get; private set; }
 
@@ -38,6 +44,8 @@ internal sealed class Updater : IDisposable
     {
         _next = DateTimeOffset.UtcNow.AddHours(6);
         Found = await _updates.FindAsync(default);
+        LastCheck = DateTimeOffset.UtcNow;
+        Changed?.Invoke();
         return Found is not null;
     }
 
@@ -71,6 +79,7 @@ internal sealed class Updater : IDisposable
         {
             _core.LogFor<Updater>().LogInformation("No update: {Reason}", exception.Message);
             (_next, Found) = (DateTimeOffset.UtcNow.AddHours(1), null);
+            Changed?.Invoke();
         }
     }
 

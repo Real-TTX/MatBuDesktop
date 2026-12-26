@@ -9,8 +9,17 @@ public sealed record AppSettings
     public IReadOnlyList<BackupJob> Jobs { get; init; } = [];
     /// <summary>"de", "en" or empty for the language of the system.</summary>
     public string Language { get; init; } = "";
+    /// <summary>"light", "dark" or empty for the one of the system.</summary>
+    public string Theme { get; init; } = "";
     public bool UpdatesItself { get; init; } = true;
+    public bool IsMenuFolded { get; init; }
+    public WindowPlace? Window { get; init; }
 }
+
+/// <summary>Where the window was, in the words of MatDesktop.</summary>
+public sealed record WindowPlace(int? X, int? Y, double Width, double Height, string Mode = "Normal");
+
+public enum TargetKind { Folder, Share, Server }
 
 /// <summary>What is backed up, where to and how often.</summary>
 public sealed record BackupJob
@@ -19,6 +28,8 @@ public sealed record BackupJob
     public string Name { get; init; } = "";
     /// <summary>A folder, a drive or a share as the target; empty = the connected MatBu, which then decides about room and retention.</summary>
     public string Target { get; init; } = "";
+    /// <summary>The person called the target a network share: on a Mac its path does not say so.</summary>
+    public bool IsShare { get; init; }
     /// <summary>Full paths of this computer.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
     /// <summary>Folders and files inside of them that are left out, as full paths.</summary>
@@ -30,6 +41,7 @@ public sealed record BackupJob
     public int KeepAtLeast { get; init; } = 3;
 
     public bool IsLocal => Target.Length > 0;
+    public TargetKind Kind => !IsLocal ? TargetKind.Server : IsShare || Target.StartsWith(@"\\", StringComparison.Ordinal) ? TargetKind.Share : TargetKind.Folder;
 }
 
 /// <summary>What has to survive a restart, per job. A run keeps its number until the whole version is there, so it goes on instead of beginning again.</summary>

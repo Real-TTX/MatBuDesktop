@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Models;
 using MatBuDesktop.Dialogs;
@@ -18,7 +19,7 @@ internal sealed class JobPage : Page
     private readonly TextBlock _sum = Ui.Text("", "MatText.Muted");
     private readonly List<(string Path, CheckBox Box)> _boxes = [];
     private readonly Button _start;
-    private readonly TextBox _name = new() { MinWidth = 230 };
+    private readonly TextBox _name = new();
     private readonly ComboBox _every, _keep;
     private readonly BackupJob _job;
     private readonly bool _isNew;
@@ -26,27 +27,39 @@ internal sealed class JobPage : Page
 
     private static readonly int[] Hours = [1, 4, 24, 0], Days = [30, 90, 365, 0];
 
-    public JobPage(MainWindow window, BackupJob job) : base(window, window.Backups.Find(job.Id) is null ? T("Was soll gesichert werden?", "What should be backed up?") : job.Name,
-        F("Nach {0}. Unterordner sind immer dabei, Papierkorb und Zwischenspeicher nie.", "To {0}. Subfolders always come along, the bin and temporary files never do.", job.IsLocal ? job.Target : window.Core.Settings.Read().Server))
+    public JobPage(MainWindow window, BackupJob job) : base(window, window.Backups.Find(job.Id) is null ? T("Was soll gesichert werden?", "What should be backed up?") : F("Ziel „{0}“", "Target “{0}”", job.Name),
+        $"{Ui.NameOf(job.Kind)} · {(job.IsLocal ? job.Target : window.Core.Settings.Read().Server)}")
     {
         (_job, _isNew) = (job, window.Backups.Find(job.Id) is null);
-        _start = Ui.Button(_isNew ? "upload" : "check", _isNew ? T("Sicherung starten", "Start the backup") : T("Speichern", "Save"), Save, isPrimary: true);
+        _start = Ui.Button(_isNew ? "upload" : "save", _isNew ? T("Sicherung starten", "Start the backup") : T("Speichern", "Save"), Save, isPrimary: true);
         _sum.VerticalAlignment = VerticalAlignment.Center;
-        _every = Box(Hours, job.EveryHours, Every);
-        _keep = Box(Days, job.KeepDays, days => days == 0 ? T("Für immer", "For ever") : days == 365 ? T("1 Jahr", "1 year") : F("{0} Tage", "{0} days", days));
+        _every = Box(Hours, job.EveryHours, Every).Named(T("Wie oft", "How often"));
+        _keep = Box(Days, job.KeepDays, days => days == 0 ? T("Für immer", "For ever") : days == 365 ? T("1 Jahr", "1 year") : F("{0} Tage", "{0} days", days)).Named(T("Alte Stände aufheben", "Keep old versions"));
         _name.Text = job.Name.Length > 0 ? job.Name : Backups.NameOf(job.Target);
 
-        var options = new StackPanel { Spacing = 14, Children = { new MatSettingRow { Title = T("Wie oft", "How often"), Description = T("Wenn der Computer an ist.", "While the computer is on."), Content = _every } } };
-        if (job.IsLocal) options.Children.Add(new MatSettingRow { Title = T("Alte Stände aufheben", "Keep old versions"), Description = T("Die letzten drei bleiben immer.", "The last three always stay."), Content = _keep });
-        options.Children.Add(new MatSettingRow { Title = T("Name", "Name"), Content = _name });
-        var buttons = new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _start, Ui.Button("x", T("Abbrechen", "Cancel"), () => window.Go(MainWindow.Place.Overview)) } };
-        if (!_isNew) buttons.Children.Add(Ui.Button("trash", T("Löschen", "Delete"), () => _ = DeleteAsync()));
-        Body.Children.AddRange([Ui.Card(_rows, 8), new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { Ui.Button("plus", T("Anderer Ordner", "Other folder"), () => _ = PickAsync()), _sum } }, Ui.Card(options), buttons]);
+        var folders = new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                Ui.Text(T("Unterordner sind immer dabei, Papierkorb und Zwischenspeicher nie.", "Subfolders always come along, the bin and temporary files never do."), "MatText.Muted"), Ui.Card(_rows, 8),
+                new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { Ui.Button("plus", T("Anderer Ordner", "Other folder"), () => _ = PickAsync()), _sum } }
+            }
+        };
+        var schedule = new StackPanel { Children = { new MatSettingRow { Title = T("Wie oft", "How often"), Description = T("Wenn der Computer an ist.", "While the computer is on."), Content = _every, BorderThickness = new Thickness(0, 0, 0, job.IsLocal ? 1 : 0) } } };
+        if (job.IsLocal) schedule.Children.Add(new MatSettingRow { Title = T("Alte Stände aufheben", "Keep old versions"), Description = T("Die letzten drei bleiben immer.", "The last three always stay."), Content = _keep, BorderThickness = default });
+        var tabs = new TabControl();
+        void AddTab(string title, Control content) => tabs.Items.Add(new TabItem { Header = title, Content = MatPage.FormBody(content, 880) });
+        AddTab(T("Ordner", "Folders"), folders);
+        AddTab(T("Zeitplan", "Schedule"), schedule);
+        AddTab(T("Allgemein", "General"), new MatFormField { Label = "Name", Hint = T("So heißt das Ziel in MatBu.", "The name of the target in MatBu."), Content = _name });
+        Frame.Body = tabs;
+        Frame.SetFooter(MatPage.FormActions(_start, Ui.Button("back", T("Zurück", "Back"), () => window.Go(window.Backups.Jobs.Count == 0 ? MainWindow.Place.Overview : MainWindow.Place.Targets)), _isNew ? null : Ui.Danger("trash", T("Entfernen", "Remove"), () => _ = DeleteAsync())));
 
         // A second backup most likely is about the same folders.
         var chosen = !_isNew ? job.Folders : window.Backups.Jobs.FirstOrDefault()?.Job.Folders ?? [.. Known().Take(1)];
         foreach (var folder in Known().Concat(chosen).Distinct(Same)) Add(folder, chosen.Contains(folder, Same));
-        if (_isNew && IsOnSameDrive(job.Target, chosen)) Message.Show(T("Das Ziel liegt auf derselben Platte. Geht sie kaputt, ist auch die Sicherung weg.", "The target is on the same disk. If it breaks, the backup is gone as well."), Controls.InfoSeverity.Warning);
+        if (_isNew && IsOnSameDrive(job.Target, chosen)) Frame.Message.Show(T("Das Ziel liegt auf derselben Platte. Geht sie kaputt, ist auch die Sicherung weg.", "The target is on the same disk. If it breaks, the backup is gone as well."), MatInfoSeverity.Warning);
         Sum();
         _ = AskRoomAsync();
     }
@@ -99,10 +112,13 @@ internal sealed class JobPage : Page
         if (_boxes.Exists(item => Same.Equals(item.Path, folder))) return;
         var size = Ui.Text("…", "MatText.Muted", wraps: false);
         var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } last ? last : folder;
-        var box = new CheckBox { IsChecked = isChosen, Content = Ui.Row(Ui.Glyph("folder", "Mat.Accent"), name, folder, size), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(10, 0) };
-        Avalonia.Automation.AutomationProperties.SetName(box, name);
+        var box = new CheckBox { IsChecked = isChosen, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }.Named(name);
+        var row = Ui.Row(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, Ui.Glyph("folder", "Mat.Accent") } }, name, folder, size);
+        (row.Margin, row.Background) = (new Thickness(10, 7), Avalonia.Media.Brushes.Transparent);
+        // A click anywhere on the line counts; the box itself has taken its own already.
+        row.Tapped += (_, tapped) => { if (!tapped.Handled && tapped.Source is Visual source && !box.IsVisualAncestorOf(source)) box.IsChecked = box.IsChecked != true; };
         _boxes.Add((folder, box));
-        _rows.Children.Add(box);
+        _rows.Children.Add(row);
         box.IsCheckedChanged += (_, _) => Sum();
         _ = MeasureAsync(folder, size);
     }
@@ -142,9 +158,9 @@ internal sealed class JobPage : Page
 
     private Task DeleteAsync() => TryAsync(async () =>
     {
-        if (!await ConfirmDialog.AskAsync(Window, F("„{0}“ löschen?", "Delete “{0}”?", _job.Name), T("Es wird nicht mehr gesichert. Was schon gesichert ist, bleibt am Ziel liegen.", "Nothing is backed up any more. What has been backed up stays at the target."), T("Löschen", "Delete"), isDestructive: true)) return;
+        if (!await ConfirmDialog.AskToRemoveAsync(Window, _job)) return;
         await Window.Backups.RemoveAsync(_job.Id);
-        Window.Go(MainWindow.Place.Overview);
+        Window.Go(MainWindow.Place.Targets);
     });
 
     private Task PickAsync() => TryAsync(async () =>

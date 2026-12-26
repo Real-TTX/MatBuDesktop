@@ -13,11 +13,11 @@ internal static class SetupWindow
     {
         IReadOnlyList<MatSetupStep> steps = mode switch
         {
-            MatSetupMode.Uninstall => [MatSetupStep.Uninstall(T("MatBu wird von diesem Computer entfernt. Deine Sicherungen bleiben auf dem Server.", "MatBu is removed from this computer. Your backups stay on the server."))],
+            MatSetupMode.Uninstall => [MatSetupStep.Uninstall(T("MatBu wird von diesem Computer entfernt. Deine Sicherungen bleiben erhalten.", "MatBu is removed from this computer. Your backups stay."))],
             MatSetupMode.Update => [MatSetupStep.Welcome(T("Ein laufendes MatBu wird beendet und danach wieder gestartet.", "A running MatBu is closed and started again afterwards."))],
             _ =>
             [
-                MatSetupStep.Welcome(T("MatBu sichert Ordner dieses Computers auf dein MatBu.", "MatBu backs up folders of this computer to your MatBu."), Ui.Text(F("Für dein Benutzerkonto, ohne Administratorrechte, nach\n{0}", "For your user account, without administrator rights, to\n{0}", folder), "MatText.Muted")),
+                MatSetupStep.Welcome(T("MatBu sichert Ordner dieses Computers auf ein Laufwerk, ein NAS oder einen MatBu-Server.", "MatBu backs up folders of this computer to a drive, a NAS or a MatBu server."), Ui.Text(F("Für dein Benutzerkonto, ohne Administratorrechte, nach\n{0}", "For your user account, without administrator rights, to\n{0}", folder), "MatText.Muted")),
                 MatSetupStep.WithOptions(null,
                     MatSetupOption.Autostart(T("Im Infobereich, ohne Fenster. Nur so wird regelmäßig gesichert.", "Next to the clock, without a window. Only then it backs up regularly.")) with { IsOn = true },
                     MatSetupOption.DesktopShortcut(T("Im Startmenü steht MatBu immer.", "MatBu is always in the Start menu.")) with { IsOn = true })
@@ -26,9 +26,9 @@ internal static class SetupWindow
         return new MatSetupWindow(new MatSetup(App.ProductName, App.Version, App.Channel, mode, steps, work)
         {
             Logo = Ui.Logo, WordMark = Ui.WordMark(), InstalledVersion = installed,
-            Finish = mode == MatSetupMode.Uninstall ? MatSetupStep.Finish(T("MatBu wurde entfernt.", "MatBu was removed."), offersStart: false) : MatSetupStep.Finish(T("MatBu ist installiert. Als Nächstes verbindest du es mit deinem MatBu.", "MatBu is installed. Next you connect it to your MatBu.")),
-            DeleteDataText = T("Auch die Verbindung und die Einstellungen löschen", "Also delete the connection and the settings"),
-            DeleteDataDescription = T("Deine Sicherungen bleiben auf dem Server.", "Your backups stay on the server.")
+            Finish = mode == MatSetupMode.Uninstall ? MatSetupStep.Finish(T("MatBu wurde entfernt.", "MatBu was removed."), offersStart: false) : MatSetupStep.Finish(T("MatBu ist installiert. Als Nächstes wählst du, wohin gesichert wird.", "MatBu is installed. Next you choose where the backup goes.")),
+            DeleteDataText = T("Auch die Verbindungen und die Einstellungen löschen", "Also delete the connections and the settings"),
+            DeleteDataDescription = T("Deine Sicherungen bleiben erhalten.", "Your backups stay.")
         });
     }
 

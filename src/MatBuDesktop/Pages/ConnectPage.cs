@@ -1,8 +1,7 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
-using MatBuDesktop.Core.Business;
+using MatBuDesktop.Core.Models;
 using MatDesktop;
 
 namespace MatBuDesktop.Pages;
@@ -12,32 +11,34 @@ internal sealed class ConnectPage : Page
 {
     private readonly TextBox _address = new() { Watermark = "https://" };
     private readonly Button _connect;
-    private readonly StackPanel _start = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
-    private readonly StackPanel _waiting = new() { Spacing = 10, IsVisible = false };
-    private readonly TextBlock _code = Ui.Text("");
+    private readonly MatFormField _field;
+    private readonly MatActionBar _start;
+    private readonly Border _waiting;
+    private readonly SelectableTextBlock _code = new() { FontFamily = MatTheme.MonoFont(), FontWeight = Avalonia.Media.FontWeight.SemiBold, LetterSpacing = 3 };
     private CancellationTokenSource? _attempt;
     private string _page = "";
 
-    public ConnectPage(MainWindow window) : base(window, T("Mit deinem MatBu verbinden", "Connect to your MatBu"), T("Die Adresse bekommst du von deinem Admin.", "Your admin gives you the address."))
+    public ConnectPage(MainWindow window) : base(window, T("Mit MatBu verbinden", "Connect to MatBu"), T("Sichere auf einen MatBu-Server.", "Back up to a MatBu server."))
     {
-        MaxPageWidth = 516;
-        Body.Children.Insert(0, new Image { Source = Ui.Logo, Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Left });
         _address.Text = window.Core.Settings.Read().Server;
         _address.KeyDown += (_, pressed) => { if (pressed.Key == Key.Enter) Connect(); };
-        _connect = Ui.Button("login", T("Anmelden im Browser", "Sign in with the browser"), Connect, isPrimary: true);
-        _code.Use(TextBlock.FontSizeProperty, "Mat.FontSize2xl");
-        _code.FontFamily = MatTheme.MonoFont();
-        _waiting.Children.Add(Ui.Text(T("Bestätige diesen Computer im Browser. Dort steht derselbe Code:", "Confirm this computer in the browser. It shows the same code:")));
-        _waiting.Children.Add(_code);
-        _waiting.Children.Add(new StackPanel
+        _field = new MatFormField { Label = T("Adresse des Servers", "Address of the server"), Hint = T("Die Adresse bekommst du von deinem Admin.", "Your admin gives you the address."), Content = _address };
+        _code.Use(TextBlock.FontSizeProperty, "Mat.FontSize3xl");
+        _code.Use(TextBlock.ForegroundProperty, "Mat.AccentText");
+        _waiting = Ui.Card(new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 10,
-            Children = { Ui.Button("external", T("Browser noch einmal öffnen", "Open the browser again"), () => Ui.OpenExternal(_page)), Ui.Button("x", T("Abbrechen", "Cancel"), () => _attempt?.Cancel()) }
+            Spacing = 10,
+            Children =
+            {
+                Ui.Text(T("Dein Code", "Your code"), "MatText.Muted"), _code, Ui.Text(T("Bestätige diesen Computer im Browser. Dort steht derselbe Code.", "Confirm this computer in the browser. It shows the same code.")),
+                new MatActionBar { Children = { Ui.Button("external", T("Browser noch einmal öffnen", "Open the browser again"), () => Ui.OpenExternal(_page)), Ui.Button("x", T("Abbrechen", "Cancel"), () => _attempt?.Cancel()) } }
+            }
         });
-        Body.Children.Add(new MatFormField { Label = T("Server", "Server"), Content = _address });
-        _start.Children.AddRange([_connect, Ui.Button("back", T("Zurück", "Back"), () => window.Go(MainWindow.Place.Overview))]);
-        Body.Children.Add(_start);
-        Body.Children.Add(_waiting);
+        _waiting.IsVisible = false;
+        _connect = Ui.Button("globe", T("Im Browser anmelden", "Sign in with the browser"), Connect, isPrimary: true);
+        _start = new MatActionBar { Children = { _connect, Ui.Button("back", T("Zurück", "Back"), () => window.Go(window.Backups.Jobs.Count == 0 ? MainWindow.Place.Overview : MainWindow.Place.Targets)) } };
+        Frame.Body = MatPage.FormBody(new StackPanel { Spacing = 14, Children = { _field, _waiting } }, 560);
+        Frame.SetFooter(_start);
     }
 
     /// <summary>The tests press "Confirm" themselves.</summary>
@@ -54,24 +55,27 @@ internal sealed class ConnectPage : Page
         await TryAsync(async () =>
         {
             await Window.Backups.ConnectAsync(_address.Text ?? "", start =>
-        {
-            Ui.Post(() =>
             {
-                (_page, _code.Text) = (start.VerificationUrl, start.UserCode);
-                (_waiting.IsVisible, _start.IsVisible) = (true, false);
-                OpenBrowser(start.VerificationUrl);
-            });
-            return Task.CompletedTask;
+                Ui.Post(() =>
+                {
+                    if (_attempt != attempt) return;
+                    (_page, _code.Text) = (start.VerificationUrl, start.UserCode);
+                    (_waiting.IsVisible, _field.IsVisible, _start.IsVisible) = (true, false, false);
+                    OpenBrowser(start.VerificationUrl);
+                });
+                return Task.CompletedTask;
             }, attempt.Token);
             isConnected = true;
         });
         _attempt = null;
-        if (isConnected)
+        // Who has gone to another page meanwhile stays there.
+        if (isConnected && Window.Current == this)
         {
-            Window.Go(Window.Backups.OfServer is null ? MainWindow.Place.Job : MainWindow.Place.Overview);
+            if (Window.Backups.OfServer is null) Window.Go(MainWindow.Place.Job, new BackupJob());
+            else Window.Go(MainWindow.Place.Overview);
             return;
         }
-        (_waiting.IsVisible, _start.IsVisible, _connect.IsEnabled, _address.IsEnabled) = (false, true, true, true);
+        (_waiting.IsVisible, _field.IsVisible, _start.IsVisible, _connect.IsEnabled, _address.IsEnabled) = (false, true, true, true, true);
     }
 
     public override void Leave()

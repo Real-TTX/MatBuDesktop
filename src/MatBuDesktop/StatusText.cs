@@ -1,10 +1,15 @@
 using MatBuDesktop.Core.Business;
+using MatDesktop;
 
 namespace MatBuDesktop;
 
 /// <summary>A state in words, the same in the window, in the title bar and next to the clock.</summary>
 internal sealed record StatusText(string Title, string Detail, string Icon, string Color)
 {
+    /// <summary>The colour of a dot or an icon.</summary>
+    public string Key => MatTheme.KeyOf("--mat-" + Color);
+    public MatTone Tone => Color switch { "success" => MatTone.Success, "warning" => MatTone.Warning, "danger" => MatTone.Danger, "accent" => MatTone.Accent, _ => MatTone.Muted };
+
     public static StatusText Of(JobStatus? status)
     {
         if (status is null) return new(T("Noch nichts eingerichtet", "Nothing set up yet"), "", "folder", "text-muted");

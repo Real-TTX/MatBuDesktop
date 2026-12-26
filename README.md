@@ -2,7 +2,7 @@
 
 MatBu für Windows und macOS: sichert Ordner des eigenen Computers auf ein [MatBu](https://github.com/Real-TTX/MatBu), ohne Freigabe auf dem Rechner. Oder ganz ohne Server auf eine USB-Platte, ein NAS oder einen anderen Ordner.
 
-Ziel und Ordner wählen, sichern, anhalten, Stand sehen, Dateien wiederherstellen; jede Sicherung hat ihren eigenen Zeitplan. MatBu läuft im Infobereich und aktualisiert sich selbst, nie während einer Sicherung.
+Unter **Ziele** stehen Ordner, Laufwerke, Netzwerkfreigaben und der MatBu-Server, jedes mit eigenen Ordnern und eigenem Zeitplan; ihr Zustand steht auch unten im Menü. MatBu läuft im Infobereich und aktualisiert sich selbst, nie während einer Sicherung.
 
 ## Laden
 
@@ -13,6 +13,8 @@ Als Ziel braucht ein MatBu die Version 0.7.48 oder neuer; dort schaltet ein Admi
 Noch nicht dabei: Dateien, die gerade ein anderes Programm geöffnet hält. MatBu sichert sie, sobald sie wieder frei sind.
 
 ![Übersicht mit zwei Sicherungen](docs/images/overview-light.png)
+
+![Ziele: Laufwerk, Netzwerkfreigabe oder MatBu-Server](docs/images/targets-light.png)
 
 ## Aufbau
 

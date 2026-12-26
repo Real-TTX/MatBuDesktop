@@ -21,7 +21,7 @@ internal sealed class TrayIcon : IDisposable
         _menu = new MatTrayMenu(App.ProductName, App.Version, app.Quit)
         {
             Open = () => app.ShowWindow(),
-            Info = () => app.ShowWindow(window => window.ShowInfo()),
+            Info = () => app.ShowWindow(window => window.Go(MainWindow.Place.About)),
             Settings = () => app.ShowWindow(window => window.Go(MainWindow.Place.Settings)),
             LogFolder = () => Ui.OpenExternal(paths.LogFolder)
         };

@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MatBu.Services.Repository;
-using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
@@ -19,11 +18,12 @@ internal sealed class RestorePage : Page
     private readonly WrapPanel _way = new() { ItemSpacing = 2 };
     private readonly StackPanel _rows = new();
     private readonly HashSet<string> _chosen = [];
-    private readonly Button _restore, _cancel;
+    private readonly Button _restore, _cancel, _open;
     private readonly TextBlock _count = Ui.Text("", "MatText.Muted");
     private readonly ProgressBar _bar = new() { IsVisible = false };
     private CancellationTokenSource? _listing, _run;
-    private string _folder = "";
+    private string _folder = "", _restoredTo = "";
+    private string? _wanted;
 
     /// <param name="from">A folder with backups that belongs to no job of this computer.</param>
     public RestorePage(MainWindow window, BackupJob? from = null) : base(window, T("Wiederherstellen", "Restore"), T("Wähle Dateien oder Ordner und lege sie in einen Ordner deiner Wahl.", "Choose files or folders and put them into a folder of your choice."))
@@ -31,11 +31,14 @@ internal sealed class RestorePage : Page
         _restore = Ui.Button("restore", T("In einen Ordner …", "Into a folder …"), () => _ = PickFolderAsync(T("Wohin wiederherstellen?", "Restore into which folder?"), folder => _ = RestoreAsync(folder)), isPrimary: true);
         _cancel = Ui.Button("x", T("Abbrechen", "Cancel"), () => _run?.Cancel());
         _cancel.IsVisible = false;
+        _open = Ui.Button("folder-open", T("Ordner öffnen", "Open the folder"), () => Ui.OpenExternal(_restoredTo));
+        _open.IsVisible = false;
         _count.VerticalAlignment = VerticalAlignment.Center;
         _computer.SelectionChanged += (_, _) => ShowVersions();
         _version.SelectionChanged += (_, _) =>
         {
             _chosen.Clear();
+            Count();
             Go("");
         };
         List<BackupJob> sources = [.. window.Backups.Jobs.Select(item => item.Job)];
@@ -44,19 +47,31 @@ internal sealed class RestorePage : Page
         if (sources.Count == 0)
         {
             // Nothing set up here yet: the backup of an earlier computer can still be read.
-            Say(T("Es gibt noch keine Sicherung.", "There is no backup yet."));
-            var find = Ui.Button("folder", T("Sicherung öffnen …", "Open a backup …"), () => _ = PickFolderAsync(T("Wo liegt die Sicherung?", "Where is the backup?"), window.RestoreFrom), isPrimary: true);
-            Body.Children.AddRange([Ui.Card(_rows, 8), new WrapPanel { Children = { find } }]);
+            Frame.Body = new MatEmptyState("restore", T("Es gibt noch keine Sicherung.", "There is no backup yet."), T("Öffne die Sicherung eines anderen Computers, um Dateien zurückzuholen.", "Open the backup of another computer to get files back."),
+                Ui.Button("folder-open", T("Vorhandene Sicherung öffnen", "Open an existing backup"), () => _ = OpenBackupAsync(), isPrimary: true));
             return;
         }
-        Body.Children.AddRange([
-            new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _source, _computer, _version } }, _way, Ui.Card(_rows, 8), _bar,
-            new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { _restore, _cancel, _count } }]);
+        _source.Named(T("Ziel", "Target"));
+        _computer.Named("Computer");
+        _version.Named(T("Zeitpunkt", "Time"));
+        Frame.SetToolbar(new WrapPanel { ItemSpacing = 10, LineSpacing = 8, Children = { _source, _computer, _version } });
+        _way.Margin = new Thickness(0, 0, 0, 8);
+        _bar.Margin = new Thickness(0, 12, 0, 0);
+        var list = Ui.Card(new ScrollViewer { Content = _rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }, 6);
+        Frame.Body = new DockPanel { Children = { _way.Docked(Dock.Top), _bar.Docked(Dock.Bottom), list } };
+        Frame.SetFooter(new MatActionBar { Children = { _restore, _cancel, _open, Ui.Button("external", T("Andere Sicherung öffnen", "Open another backup"), () => _ = OpenBackupAsync()) } }, _count);
         Count();
         _source.ItemsSource = sources.Select(item => new Choice(item.Name, item)).ToList();
         _source.IsVisible = sources.Count > 1;
         _source.SelectionChanged += (_, _) => _ = TryAsync(LoadAsync);
         _source.SelectedIndex = 0;
+    }
+
+    /// <summary>Shows this version as soon as the list of them is there.</summary>
+    public void Prefer(string job, string version)
+    {
+        _wanted = version;
+        if (_source.ItemsSource?.Cast<Choice>().FirstOrDefault(item => item.Value is BackupJob found && found.Id == job) is { } source) _source.SelectedItem = source;
     }
 
     private sealed record Choice(string Text, object Value)
@@ -81,7 +96,7 @@ internal sealed class RestorePage : Page
             throw;
         }
         // Somebody was faster and has chosen another one.
-        if ((_source.SelectedItem as Choice)?.Value != source) return;
+        if (!ReferenceEquals((_source.SelectedItem as Choice)?.Value, source)) return;
         var computers = all.Where(item => item.Versions.Count > 0).OrderByDescending(item => item.IsThis).ToList();
         _computer.ItemsSource = computers.Select(item => new Choice(item.IsThis ? item.Name + T(" (dieser)", " (this one)") : item.Name, item)).ToList();
         _computer.SelectedIndex = computers.Count > 0 ? 0 : -1;
@@ -91,8 +106,10 @@ internal sealed class RestorePage : Page
     private void ShowVersions()
     {
         if ((_computer.SelectedItem as Choice)?.Value is not Computer computer) return;
-        _version.ItemsSource = computer.Versions.OrderByDescending(item => item.Date).Select(item => new Choice(Ui.When(item.Date), item)).ToList();
-        _version.SelectedIndex = 0;
+        var versions = computer.Versions.OrderByDescending(item => item.Date).ToList();
+        _version.ItemsSource = versions.Select(item => new Choice(Ui.When(item.Date), item)).ToList();
+        _version.SelectedIndex = Math.Max(0, versions.FindIndex(item => item.Id == _wanted));
+        _wanted = null;
     }
 
     private void Go(string folder) => _ = TryAsync(async () =>
@@ -188,6 +205,7 @@ internal sealed class RestorePage : Page
     /// <summary>Into a new folder inside of the chosen one, so nothing that is there is replaced.</summary>
     internal Task RestoreAsync(string folder) => TryAsync(async () =>
     {
+        _open.IsVisible = false;
         using var run = _run = CancellationTokenSource.CreateLinkedTokenSource(Left);
         (_bar.IsVisible, _bar.IsIndeterminate, _cancel.IsVisible) = (true, true, true);
         Count();
@@ -202,9 +220,10 @@ internal sealed class RestorePage : Page
             });
             var report = await Task.Run(() => _service!.RunAsync(Version, [.. _chosen], target, progress, run.Token));
             _chosen.Clear();
-            Message.Show(report.ErrorCount == 0 ? F("{0} wiederhergestellt.", "{0} restored.", Ui.Files(report.Files))
+            (_restoredTo, _open.IsVisible) = (target, true);
+            Frame.Message.Show(report.ErrorCount == 0 ? F("{0} wiederhergestellt.", "{0} restored.", Ui.Files(report.Files))
                     : F("{0} wiederhergestellt, {1:N0} Hinweise: {2}", "{0} restored, {1:N0} notes: {2}", Ui.Files(report.Files), report.ErrorCount, report.Errors.FirstOrDefault() ?? ""),
-                report.ErrorCount == 0 ? InfoSeverity.Success : InfoSeverity.Warning, T("Ordner öffnen", "Open the folder"), () => Ui.OpenExternal(target));
+                report.ErrorCount == 0 ? MatInfoSeverity.Success : MatInfoSeverity.Warning);
         }
         finally
         {

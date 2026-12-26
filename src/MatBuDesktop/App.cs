@@ -85,7 +85,7 @@ public sealed class App : Application
     public override void Initialize()
     {
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
-        MatAppMenu.Install(this, ProductName, about: () => ShowWindow(window => window.ShowInfo()), settings: () => ShowWindow(window => window.Go(MainWindow.Place.Settings)), quit: Quit);
+        MatAppMenu.Install(this, ProductName, about: () => ShowWindow(window => window.Go(MainWindow.Place.About)), settings: () => ShowWindow(window => window.Go(MainWindow.Place.Settings)), quit: Quit);
     }
 
     /// <summary>Before the first text is made.</summary>
@@ -94,6 +94,8 @@ public sealed class App : Application
         MatLanguage.Apply(setting.Length > 0 ? setting : null);
         CoreLanguage.IsGerman = MatLanguage.IsGerman;
     }
+
+    public static void UseTheme(string theme) => MatTheme.SetAppearance(theme switch { "light" => MatAppearance.Light, "dark" => MatAppearance.Dark, _ => MatAppearance.System });
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -116,6 +118,7 @@ public sealed class App : Application
 
         _core = new MatBuApp(paths, Version);
         UseLanguage(_core.Settings.Read().Language);
+        UseTheme(_core.Settings.Read().Theme);
         _backups = new Backups(_core);
         Updater = new Updater(_core, _backups, () => _window is not null);
         _tray = new TrayIcon(this, _backups, paths);
@@ -130,7 +133,7 @@ public sealed class App : Application
         if (_core is null || _backups is null || _isEnding) return;
         if (_window is null)
         {
-            _window = new MainWindow(_core, _backups);
+            _window = new MainWindow(_core, _backups, Updater);
             _window.Closed += (_, _) =>
             {
                 _window = null;

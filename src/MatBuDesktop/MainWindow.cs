@@ -1,8 +1,7 @@
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
+using Avalonia.Input;
+using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Models;
 using MatBuDesktop.Pages;
@@ -10,51 +9,56 @@ using MatDesktop;
 
 namespace MatBuDesktop;
 
-/// <summary>The window: choose where to and what, then the pages. Closing it leaves MatBu next to the clock.</summary>
+/// <summary>The menu and one page beside it. Closing it leaves MatBu next to the clock.</summary>
 internal sealed class MainWindow : MatWindow
 {
-    public enum Place { Overview, Restore, History, Settings, Target, Connect, Job }
+    public enum Place { Overview, Restore, History, Targets, Settings, About, Target, Connect, Job }
 
+    private static readonly Size Default = new(1180, 780);
     private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.ShortVersion, Channel = App.Channel };
     private readonly Dictionary<Place, MatNavItem> _items;
-    private readonly ScrollViewer _host = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-    private readonly MatIcon _stateIcon = Ui.Glyph("check", size: 16);
-    private readonly TextBlock _stateText = Ui.Text("", wraps: false);
-    private readonly TextBlock _account = Ui.Text("", "MatText.Faint", wraps: false);
+    private readonly ContentControl _host = new() { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch };
+    private readonly TargetChooser _chooser;
+    private readonly TargetLine _folders, _server;
     private Place _place = Place.Overview;
     private Page? _page;
 
-    public MainWindow(MatBuApp core, Backups backups)
+    public MainWindow(MatBuApp core, Backups backups, Updater? updater = null)
     {
-        (Core, Backups) = (core, backups);
-        (Title, Width, Height, MinWidth, MinHeight) = (App.ProductName, 1060, 720, 780, 520);
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        (Core, Backups, Updater) = (core, backups, updater);
+        (Title, MinWidth, MinHeight) = (App.ProductName, 860, 560);
+        var saved = core.Settings.Read();
+        RestorePlacement(saved.Window is { } at ? new MatWindowPlacement(at.X, at.Y, at.Width, at.Height, MatWindowPlacement.ParseMode(at.Mode)) : new MatWindowPlacement(null, null, Default.Width, Default.Height), Default);
+        PlacementChanged += (_, now) => core.Settings.Update(settings => settings with { Window = new WindowPlace(now.X, now.Y, now.Width, now.Height, now.Mode.ToString()) });
         UseOwnTitleBar();
-        _host.Use(BackgroundProperty, "Mat.Surface");
-        _account.Margin = new Thickness(10, 0, 0, 4);
 
-        _stateText.FontWeight = FontWeight.SemiBold;
-        _stateText.VerticalAlignment = VerticalAlignment.Center;
-        var bar = new MatTitleBar
-        {
-            AppName = App.ProductName, Logo = Ui.Logo, WordMark = Ui.WordMark(),
-            Center = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, Children = { _stateIcon, _stateText } }
-        };
-
+        var command = OperatingSystem.IsMacOS() ? "⌘" : T("Strg+", "Ctrl+");
         _items = new()
         {
-            [Place.Overview] = new MatNavItem("dashboard", T("Übersicht", "Overview")),
-            [Place.Restore] = new MatNavItem("restore", T("Wiederherstellen", "Restore")),
-            [Place.History] = new MatNavItem("clock", T("Verlauf", "History")),
-            [Place.Settings] = new MatNavItem("settings", T("Einstellungen", "Settings"))
+            [Place.Overview] = new MatNavItem("dashboard", T("Übersicht", "Overview"), command + "1"),
+            [Place.Restore] = new MatNavItem("restore", T("Wiederherstellen", "Restore"), command + "2"),
+            [Place.History] = new MatNavItem("clock", T("Verlauf", "History"), command + "3"),
+            [Place.Targets] = new MatNavItem("database", T("Ziele", "Targets"), command + "4"),
+            [Place.Settings] = new MatNavItem("settings", T("Einstellungen", "Settings"), command + ",")
         };
-        _nav.Items.AddRange([_items[Place.Overview], _items[Place.Restore], _items[Place.History]]);
+        _chooser = new TargetChooser(TargetMenu);
+        _folders = new TargetLine(() => Go(Backups.Jobs.Any(item => item.Job.IsLocal) ? Place.Targets : Place.Target));
+        _server = new TargetLine(OpenServer);
+        var bar = new MatTitleBar { AppName = App.ProductName, Logo = Ui.Logo, WordMark = Ui.WordMark(), Center = _chooser };
+        _nav.Items.AddRange([_items[Place.Overview], _items[Place.Restore], _items[Place.History], _items[Place.Targets]]);
         _nav.Settings = _items[Place.Settings];
         _nav.TitleBar = bar;
-        _nav.Foot = _account;
+        _nav.FoldShortcut = command + "B";
+        _nav.Foot = new StackPanel { Spacing = 2, Margin = new Thickness(0, 10, 0, 8), Children = { _folders, _server } };
         _nav.ItemInvoked += (_, item) => Go(_items.First(pair => pair.Value == item).Key);
-        _nav.AboutRequested += (_, _) => ShowInfo();
-        _nav.FoldChanged += (_, folded) => _nav.IsFolded = folded;
+        _nav.AboutRequested += (_, _) => Go(Place.About);
+        _nav.UpdateRequested += (_, _) => ShowSettings(SettingsTab.Updates);
+        _nav.IsFolded = _folders.IsFolded = _server.IsFolded = saved.IsMenuFolded;
+        _nav.FoldChanged += (_, isFolded) =>
+        {
+            _folders.IsFolded = _server.IsFolded = isFolded;
+            core.Settings.Update(settings => settings with { IsMenuFolded = isFolded });
+        };
 
         Grid.SetColumn(_host, 1);
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { _nav, _host } };
@@ -62,9 +66,11 @@ internal sealed class MainWindow : MatWindow
         Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { bar, body } };
 
         Backups.Changed += OnChanged;
+        if (updater is not null) updater.Changed += OnChanged;
         Closed += (_, _) =>
         {
             Backups.Changed -= OnChanged;
+            if (updater is not null) updater.Changed -= OnChanged;
             _page?.Leave();
         };
         Go(Place.Overview);
@@ -73,7 +79,11 @@ internal sealed class MainWindow : MatWindow
 
     public MatBuApp Core { get; }
     public Backups Backups { get; }
+    /// <summary>null in a test.</summary>
+    public Updater? Updater { get; }
     public Page? Current => _page;
+    /// <summary>For tests: what stands at the foot of the menu.</summary>
+    internal IReadOnlyList<string> FootWords => [_folders.Words, _server.Words];
 
     /// <param name="with">What the page is about: the job to set up, or where to restore from.</param>
     public void Go(Place place, BackupJob? with = null)
@@ -91,12 +101,19 @@ internal sealed class MainWindow : MatWindow
                 Place.Job => new JobPage(this, with ?? new BackupJob()),
                 Place.Restore => new RestorePage(this, with),
                 Place.History => new HistoryPage(this),
+                Place.Targets => new TargetsPage(this),
                 Place.Settings => new SettingsPage(this),
+                Place.About => new AboutPage(this),
                 _ => new OverviewPage(this)
             };
-            _host.Offset = default;
         }
         Refresh();
+    }
+
+    public void ShowSettings(SettingsTab tab)
+    {
+        Go(Place.Settings);
+        (_page as SettingsPage)?.Choose(tab);
     }
 
     /// <summary>Restores what another computer, or this one in earlier days, has put into a folder.</summary>
@@ -106,28 +123,78 @@ internal sealed class MainWindow : MatWindow
         Go(Place.Restore, new BackupJob { Target = target, Name = Backups.NameOf(target) });
     }
 
-    public void ShowInfo()
+    /// <summary>To what is missing for a backup to the MatBu server, else to the list.</summary>
+    private void OpenServer()
     {
-        var settings = Core.Settings.Read();
-        var status = Backups.Overall;
-        new MatInfoWindow(new MatInfo(App.ProductName, App.Version, App.Channel, MatState.Custom(StatusText.Of(status).Title, "--mat-" + StatusText.Of(status).Color, MatStateMark.None),
-            T("MatBu Desktop sichert die Ordner dieses Computers auf ein MatBu, ein Laufwerk oder NAS.", "MatBu Desktop backs up the folders of this computer to a MatBu, a drive or NAS."),
-            [new MatFact(T("Server", "Server"), settings.Server.Length > 0 ? settings.Server : "–"), new MatFact(T("Datenordner", "Data folder"), Core.Paths.DataFolder, IsMono: true)])
-        { Logo = Ui.Logo, OpenLogFolder = () => Ui.OpenExternal(Core.Paths.LogFolder) }).Show(this);
+        if (!Core.IsConnected || Backups.OfServer?.Status.State == JobState.Disconnected) Go(Place.Connect);
+        else if (Backups.OfServer is null) Go(Place.Job, new BackupJob());
+        else Go(Place.Targets);
+    }
+
+    private IEnumerable<Control> TargetMenu()
+    {
+        foreach (var job in Backups.Jobs)
+        {
+            var saved = job.Job;
+            yield return Ui.MenuItem(Ui.IconOf(saved.Kind), $"{saved.Name} · {StatusText.Of(job.Status).Title}", () =>
+            {
+                Go(Place.Targets);
+                (_page as TargetsPage)?.Choose(saved.Id);
+            });
+        }
+        if (Backups.Jobs.Count > 0) yield return new Separator();
+        yield return Ui.MenuItem("database", T("Ziele verwalten …", "Manage targets …"), () => Go(Place.Targets));
+        yield return Ui.MenuItem("plus", T("Neues Ziel …", "New target …"), () => Go(Place.Target));
     }
 
     private void OnChanged() => Ui.Post(Refresh);
 
     internal void Refresh()
     {
-        var text = StatusText.Of(Backups.Overall);
-        _stateIcon.Icon = text.Icon;
-        _stateIcon.Use(MatIcon.ForegroundProperty, MatTheme.KeyOf("--mat-" + text.Color));
-        _stateText.Text = text.Title;
-        AutomationProperties.SetName(_stateText, text.Title);
-        _account.Text = Core.Settings.Read().AccountName;
-        _nav.Select(_items.GetValueOrDefault(_place, _items[Place.Overview]));
+        ShowTargets();
+        _nav.UpdateVersion = Updater?.Found?.Version;
+        _nav.Select(_place switch
+        {
+            Place.About => null,
+            Place.Target when Backups.Jobs.Count == 0 => _items[Place.Overview],
+            Place.Target or Place.Connect or Place.Job => _items[Place.Targets],
+            _ => _items[_place]
+        });
         _page?.Refresh();
+    }
+
+    private void ShowTargets()
+    {
+        var overall = StatusText.Of(Backups.Overall);
+        _chooser.Show(new TargetState("", overall.Title, Backups.Overall is null ? null : overall.Key, overall.Detail));
+
+        var folders = Backups.Jobs.Where(item => item.Job.IsLocal).Select(item => item.Status).ToList();
+        _folders.Show(folders switch
+        {
+            [] => new TargetState("hard-drive", T("Ordner oder NAS wählen", "Choose a folder or NAS"), null, T("Auf ein Laufwerk oder NAS sichern", "Back up to a drive or NAS")),
+            [var one] => new TargetState(Ui.IconOf(one.Job.Kind), one.Job.Name, StatusText.Of(one).Key, $"{one.Job.Target}\n{StatusText.Of(one).Title}"),
+            _ => new TargetState("hard-drive", F("{0} Ordner und Laufwerke", "{0} folders and drives", folders.Count), StatusText.Of(folders.MinBy(item => item.State)).Key,
+                string.Join('\n', folders.Select(item => $"{item.Job.Name}: {StatusText.Of(item).Title}")))
+        });
+
+        var settings = Core.Settings.Read();
+        var host = Uri.TryCreate(settings.Server, UriKind.Absolute, out var address) ? address.Authority : settings.Server;
+        var account = T("Angemeldet als ", "Signed in as ") + settings.AccountName;
+        _server.Show(Backups.OfServer?.Status is { } server
+            ? new TargetState("server", host.Length > 0 ? host : T("MatBu nicht verbunden", "MatBu not connected"), StatusText.Of(server).Key, StatusText.Of(server).Title + (host.Length > 0 ? "\n" + account : ""))
+            : Core.IsConnected ? new TargetState("server", host, "Mat.Success", account)
+            : new TargetState("server", T("Mit MatBu verbinden", "Connect to MatBu"), null, T("Auf einen MatBu-Server sichern", "Back up to a MatBu server")));
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.KeyModifiers != (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control)) return;
+        Place? place = e.Key switch { Key.D1 => Place.Overview, Key.D2 => Place.Restore, Key.D3 => Place.History, Key.D4 => Place.Targets, Key.OemComma => Place.Settings, _ => null };
+        if (place is { } to) Go(to);
+        else if (e.Key == Key.B) _nav.IsFolded = !_nav.IsFolded;
+        else return;
+        e.Handled = true;
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)

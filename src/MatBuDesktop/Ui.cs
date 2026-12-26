@@ -9,7 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using MatBuDesktop.Controls;
+using MatBuDesktop.Core.Models;
 using MatDesktop;
 
 namespace MatBuDesktop;
@@ -66,12 +66,30 @@ internal static class Ui
 
     public static Button Button(string icon, string text, Action click, bool isPrimary = false)
     {
-        var button = new Button { Content = new IconLabel { Icon = icon, Text = text }, VerticalAlignment = VerticalAlignment.Center };
+        var button = new Button { Content = new MatIconLabel { Icon = icon, Text = text }, VerticalAlignment = VerticalAlignment.Center };
         if (isPrimary) button.Theme = Theme("MatButton.Primary");
         AutomationProperties.SetName(button, text);
         button.Click += (_, _) => click();
         return button;
     }
+
+    public static Button Danger(string icon, string text, Action click) => Button(icon, text, click).Themed("MatButton.Danger");
+
+    public static MenuItem MenuItem(string icon, string text, Action click)
+    {
+        var item = new MenuItem { Header = text, Icon = new MatIcon { Icon = icon, Size = 16 } };
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    public static T Named<T>(this T control, string name) where T : Control
+    {
+        AutomationProperties.SetName(control, name);
+        return control;
+    }
+
+    public static string IconOf(TargetKind kind) => kind switch { TargetKind.Server => "server", TargetKind.Share => "network", _ => "hard-drive" };
+    public static string NameOf(TargetKind kind) => kind switch { TargetKind.Server => T("MatBu-Server", "MatBu server"), TargetKind.Share => T("Netzwerkfreigabe", "Network share"), _ => T("Ordner oder Laufwerk", "Folder or drive") };
 
     public static Border Card(Control content, double padding = 18) => new Border { Child = content, Padding = new Thickness(padding) }.Themed("MatCard");
 
@@ -90,7 +108,9 @@ internal static class Ui
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { Text(title, wraps: false) } };
         if (detail.Length > 0) text.Children.Add(Text(detail, "MatText.Muted", wraps));
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(0, 9), Children = { lead, text } };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 9), Children = { lead, text } };
+        // Margins, not ColumnSpacing: with it a long text makes the grid wider than its place.
+        text.Margin = new Thickness(14, 0);
         lead.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(text, 1);
         if (end is null) return row;

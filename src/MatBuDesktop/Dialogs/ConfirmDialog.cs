@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using MatBuDesktop.Core.Models;
 using MatDesktop;
 
 namespace MatBuDesktop.Dialogs;
@@ -22,6 +23,9 @@ internal sealed class ConfirmDialog : MatWindow
             Children = { Ui.Text(title, "MatText.SectionTitle"), Ui.Text(message), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { no, yes } } }
         };
     }
+
+    public static Task<bool> AskToRemoveAsync(Window owner, BackupJob job) => AskAsync(owner, F("„{0}“ entfernen?", "Remove “{0}”?", job.Name),
+        T("Dorthin wird nicht mehr gesichert. Die vorhandenen Sicherungen bleiben.", "Nothing is backed up there any more. The backups so far stay."), T("Entfernen", "Remove"), isDestructive: true);
 
     public static async Task<bool> AskAsync(Window owner, string title, string message, string confirm, bool isDestructive = false) =>
         await new ConfirmDialog(title, message, confirm, isDestructive).ShowDialog<bool?>(owner) == true;
