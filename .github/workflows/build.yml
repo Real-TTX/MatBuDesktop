@@ -27,6 +27,8 @@ jobs:
       props: ${{ steps.version.outputs.props }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: version
         run: |
           number() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" Directory.Build.props; }
@@ -48,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: true
       - uses: actions/setup-dotnet@v4
         with:
@@ -106,6 +109,8 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: packages-*
