@@ -53,6 +53,29 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task A_version_whose_installation_failed_is_never_installed_again_without_asking()
+    {
+        _feed.Put(7, "sieben");
+        var found = (await At(6).FindAsync(default))!;
+        if (!OperatingSystem.IsMacOS()) Assert.True(At(6).MayInstallItself(found)); // on a Mac the test host is no app that could be replaced
+        At(6).RememberAttempt(7);
+        At(6).CleanUp(); // what every start does first
+        Assert.False(At(6).MayInstallItself(found));
+        _feed.Put(8, "acht");
+        if (!OperatingSystem.IsMacOS()) Assert.True(At(6).MayInstallItself((await At(6).FindAsync(default))!)); // the next one gets its own try
+    }
+
+    [Fact]
+    public void An_app_is_replaced_only_where_this_person_may_write()
+    {
+        var bundle = Path.Combine(_root, "MatBu.app");
+        Assert.True(Updates.CanReplace(bundle, _ => true));
+        Assert.False(Updates.CanReplace(bundle, path => path != _root));
+        Assert.False(Updates.CanReplace(bundle, path => path != bundle));
+        Assert.False(Updates.CanReplace(null, _ => true));
+    }
+
+    [Fact]
     public async Task On_a_Mac_the_new_app_takes_the_place_of_the_old_one_and_a_broken_one_does_not()
     {
         Assert.Equal("/Applications/MatBu.app", Updates.BundleOf("/Applications/MatBu.app/Contents/MacOS/MatBu"));

@@ -65,7 +65,7 @@ internal sealed class Updater : IDisposable
         {
             if (_isBusy || !CanUpdate || !_core.Settings.Read().UpdatesItself) return;
             if (Found is null && DateTimeOffset.UtcNow < _next) return;
-            if ((Found is not null || await CheckAsync()) && IsQuiet) await InstallAsync(withWindow: false);
+            if ((Found is not null || await CheckAsync()) && _updates.MayInstallItself(Found!) && IsQuiet) await InstallAsync(withWindow: false);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception)
         {

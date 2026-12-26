@@ -24,7 +24,40 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
 
     public static string Platform { get; } = (OperatingSystem.IsWindows() ? "win-" : "osx-") + (OperatingSystem.IsMacOS() && RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
 
+    private int _loadedBuild;
+
     private string Folder => Path.Combine(paths.DataFolder, "updates");
+
+    /// <summary>Beside the folder of the updates, which is emptied at every start.</summary>
+    private string AttemptFile => Path.Combine(paths.DataFolder, "update-attempt");
+
+    /// <summary>
+    /// Whether the update may be installed without asking: MatBu can replace itself, and this build was not tried before. A MatBu that comes back as the old one would else load the same package
+    /// again, end itself again, and so on.
+    /// </summary>
+    public bool MayInstallItself(UpdateManifest found) => CanReplaceThis && !WasAttempted(found.BuildNumber);
+
+    private bool WasAttempted(int number)
+    {
+        try { return File.Exists(AttemptFile) && File.ReadAllText(AttemptFile).Trim() == number.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Before the installation starts: whatever stops it leaves the old build, which finds this number again.</summary>
+    internal void RememberAttempt(int number) => File.WriteAllText(AttemptFile, number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    private static bool CanReplaceThis => !OperatingSystem.IsMacOS() || CanReplace(BundleOf(Environment.ProcessPath), IsWritable);
+
+    /// <summary>Whether this person may replace the bundle: not one an administrator installed for them, nor one that runs from the disk image.</summary>
+    internal static bool CanReplace(string? bundle, Func<string, bool> isWritable) =>
+        bundle is not null && Path.GetDirectoryName(bundle) is { Length: > 0 } folder && isWritable(folder) && isWritable(bundle);
+
+    /// <summary>What the system answers for this person: rights, access lists and read-only volumes. Nothing is written to find out.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private static bool IsWritable(string path) => Access(path, 2) == 0; // W_OK
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "access")]
+    private static extern int Access([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path, int mode);
 
     /// <returns>Null when this one is the newest.</returns>
     public async Task<UpdateManifest?> FindAsync(CancellationToken cancellationToken)
@@ -48,6 +81,8 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
     /// <returns>Null when there is nothing newer any more.</returns>
     public async Task<string?> LoadAsync(CancellationToken cancellationToken)
     {
+        if (OperatingSystem.IsMacOS() && BundleOf(Environment.ProcessPath) is not null && !CanReplaceThis)
+            throw new IOException(T("MatBu darf sich hier nicht ersetzen: die neue Version von GitHub laden und in „Programme“ ziehen.", "MatBu can’t replace itself here: download the new version from GitHub and drag it to Applications."));
         for (var attempt = 1; ; attempt++)
         {
             if (await FindAsync(cancellationToken) is not { } found) return null;
@@ -61,7 +96,11 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
                 await response.Content.CopyToAsync(target, cancellationToken);
             }
             await using (var content = File.OpenRead(file))
-                if (Convert.ToHexString(await SHA256.HashDataAsync(content, cancellationToken)).Equals(package.Sha256, StringComparison.OrdinalIgnoreCase)) return file;
+                if (Convert.ToHexString(await SHA256.HashDataAsync(content, cancellationToken)).Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    _loadedBuild = found.BuildNumber;
+                    return file;
+                }
             File.Delete(file);
             logger.LogWarning("The package of {Version} is not what its list says", found.Version);
             if (attempt == 3) throw new IOException(T("Das Update ist beschädigt angekommen. MatBu versucht es später noch einmal.", "The update arrived damaged. MatBu tries again later."));
@@ -80,6 +119,7 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
     public void Start(string package, bool withWindow)
     {
         logger.LogInformation("Updating with {Package}", package);
+        RememberAttempt(_loadedBuild);
         if (OperatingSystem.IsWindows())
             Process.Start(new ProcessStartInfo(package, withWindow ? [Installation.Update, Installation.Show] : [Installation.Update]) { UseShellExecute = false, WorkingDirectory = Folder })?.Dispose();
         else StartDetached(ReplaceBundle(package, BundleOf(Environment.ProcessPath!) ?? throw new InvalidOperationException("MatBu does not run as an app."), Environment.ProcessId, withWindow));
