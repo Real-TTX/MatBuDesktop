@@ -28,7 +28,7 @@ internal static class SetupWindow
             Logo = Ui.Logo, WordMark = Ui.WordMark(), InstalledVersion = installed,
             Finish = mode == MatSetupMode.Uninstall ? MatSetupStep.Finish(T("MatBu wurde entfernt.", "MatBu was removed."), offersStart: false) : MatSetupStep.Finish(T("MatBu ist installiert. Als Nächstes wählst du, wohin gesichert wird.", "MatBu is installed. Next you choose where the backup goes.")),
             DeleteDataText = T("Auch die Verbindungen und die Einstellungen löschen", "Also delete the connections and the settings"),
-            DeleteDataDescription = T("Deine Sicherungen bleiben erhalten.", "Your backups stay.")
+            DeleteDataDescription = T("Deine Sicherungen bleiben erhalten. Verschlüsselte öffnet dann nur noch der Wiederherstellungsschlüssel.", "Your backups stay. Encrypted ones then open only with the recovery key.")
         });
     }
 

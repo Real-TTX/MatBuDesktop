@@ -1,54 +1,13 @@
-using System.Security.Cryptography;
 using MatBu.Services.Repository;
 using MatBuDesktop.Core.Business;
-using MatBuDesktop.Core.Infrastructure;
 using MatBuDesktop.Core.Models;
-using MatBuDesktop.Core.Server;
 using Xunit;
 
 namespace MatBuDesktop.Tests;
 
 /// <summary>Backups without a server, to a folder that stands for a drive or a share.</summary>
-public sealed class FolderBackupTests : IDisposable
+public sealed class FolderBackupTests : FolderTests
 {
-    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "matbu-client-" + Guid.NewGuid().ToString("N"))).FullName;
-    private readonly string _data, _drive;
-    private readonly Clock _time = new();
-
-    public FolderBackupTests() => (_data, _drive) = (Directory.CreateDirectory(Path.Combine(_root, "daten")).FullName, Directory.CreateDirectory(Path.Combine(_root, "platte")).FullName);
-
-    public void Dispose()
-    {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-    }
-
-    private MatBuApp Start(string computer = "client") => new(new AppPaths(Path.Combine(_root, computer)) { IsSeparate = true }, "test", time: _time);
-    private BackupJob Job => new() { Target = _drive, Folders = [_data] };
-    private void Write(string path, int length)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_data, path))!);
-        File.WriteAllBytes(Path.Combine(_data, path), RandomNumberGenerator.GetBytes(length));
-    }
-
-    private static async Task<JobStatus> RunAsync(JobBackup job)
-    {
-        job.Start();
-        await job.Ended.WaitAsync(TimeSpan.FromSeconds(60));
-        return job.Status;
-    }
-
-    private async Task<Dictionary<string, string>> RestoreAsync(MatBuApp app, BackupJob job, string version)
-    {
-        var target = Path.Combine(_root, "zurück-" + Guid.NewGuid().ToString("N")[..6]);
-        var report = await new RestoreService(app, job).RunAsync(version, [], target, null, default);
-        Assert.Equal(0, report.ErrorCount);
-        return Hashes(Path.Combine(target, ComputerPaths.ToBackup(_data)));
-    }
-
-    private static Dictionary<string, string> Hashes(string folder) =>
-        Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(file => Path.GetRelativePath(folder, file), file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))));
-
     [Fact]
     public async Task Backing_up_again_right_after_a_backup_is_not_forgotten()
     {
@@ -274,11 +233,5 @@ public sealed class FolderBackupTests : IDisposable
         Assert.Equal(2, (await app.PlaceOf(second.Job).ComputersAsync(false, default)).Count);
         await backups.RemoveAsync(second.Id);
         Assert.Equal(first.Id, Assert.Single(app.Settings.Read().Jobs).Id);
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

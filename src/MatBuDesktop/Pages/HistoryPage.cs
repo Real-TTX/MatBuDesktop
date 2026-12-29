@@ -61,7 +61,7 @@ internal sealed class HistoryPage : Page
             _list.Table.EmptyText = T("Noch keine Sicherung.", "No backup yet.");
             _list.Refresh();
             _restore.IsEnabled = _list.Table.SelectedItem is not null;
-            if (away.Count > 0) Frame.Message.Show(string.Join('\n', away.Select(BackupList.AwayText)), MatInfoSeverity.Warning);
+            if (away.Count > 0) Frame.Message.Show(string.Join('\n', away), MatInfoSeverity.Warning);
         });
     }
 }

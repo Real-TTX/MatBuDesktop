@@ -60,7 +60,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (status.IsBusy || _told.GetValueOrDefault(status.Job.Id, JobState.Ready) == status.State) return;
         _told[status.Job.Id] = status.State;
-        if (status.State is not (JobState.Failed or JobState.Damaged or JobState.Disconnected or JobState.NoRoom or JobState.Held or JobState.Overdue)) return;
+        if (status.State is not (JobState.Failed or JobState.Damaged or JobState.Disconnected or JobState.Locked or JobState.NoRoom or JobState.Held or JobState.Overdue)) return;
         var text = StatusText.Of(status);
         MatNotification.Show(_backups.Jobs.Count > 1 ? $"{status.Job.Name}: {text.Title}" : text.Title, text.Detail, isWarning: true, () => _app.ShowWindow());
     }

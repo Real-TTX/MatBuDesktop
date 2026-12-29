@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MatBu.Services.Repository;
+using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
@@ -23,7 +24,9 @@ internal sealed class RestorePage : Page
     private readonly ProgressBar _bar = new() { IsVisible = false };
     private CancellationTokenSource? _listing, _run;
     private string _folder = "", _restoredTo = "";
-    private string? _wanted;
+    private string? _wanted, _unlocked;
+    /// <summary>While the chosen computer is encrypted and its key is missing.</summary>
+    internal KeyEntry? KeyEntry { get; private set; }
 
     /// <param name="from">A folder with backups that belongs to no job of this computer.</param>
     public RestorePage(MainWindow window, BackupJob? from = null) : base(window, T("Wiederherstellen", "Restore"), T("Wähle Dateien oder Ordner und lege sie in einen Ordner deiner Wahl.", "Choose files or folders and put them into a folder of your choice."))
@@ -97,20 +100,50 @@ internal sealed class RestorePage : Page
         }
         // Somebody was faster and has chosen another one.
         if (!ReferenceEquals((_source.SelectedItem as Choice)?.Value, source)) return;
-        var computers = all.Where(item => item.Versions.Count > 0).OrderByDescending(item => item.IsThis).ToList();
-        _computer.ItemsSource = computers.Select(item => new Choice(item.IsThis ? item.Name + T(" (dieser)", " (this one)") : item.Name, item)).ToList();
-        _computer.SelectedIndex = computers.Count > 0 ? 0 : -1;
+        var computers = all.Where(item => item.Versions.Count > 0 || item.IsLocked).OrderByDescending(item => item.IsThis).ThenBy(item => item.IsLocked).ToList();
+        _computer.ItemsSource = computers.Select(item => new Choice(item.Name + (item.IsLocked ? T(" (verschlüsselt)", " (encrypted)") : item.IsThis ? T(" (dieser)", " (this one)") : ""), item)).ToList();
+        _computer.SelectedIndex = computers.Count > 0 ? Math.Max(0, computers.FindIndex(item => _unlocked is not null && item.Id.Split('/')[0] == _unlocked)) : -1;
+        _unlocked = null;
         if (computers.Count == 0) Say(T("Es gibt noch keine Sicherung.", "There is no backup yet."));
     }
 
     private void ShowVersions()
     {
+        KeyEntry = null;
         if ((_computer.SelectedItem as Choice)?.Value is not Computer computer) return;
+        _version.IsVisible = !computer.IsLocked;
         var versions = computer.Versions.OrderByDescending(item => item.Date).ToList();
         _version.ItemsSource = versions.Select(item => new Choice(Ui.When(item.Date), item)).ToList();
         _version.SelectedIndex = Math.Max(0, versions.FindIndex(item => item.Id == _wanted));
         _wanted = null;
+        if (computer.IsLocked) AskForKey(computer);
     }
+
+    private void AskForKey(Computer computer)
+    {
+        _listing?.Cancel();
+        _way.Children.Clear();
+        _rows.Children.Clear();
+        KeyEntry = new KeyEntry(() => _ = UnlockAsync(computer));
+        _rows.Children.Add(new StackPanel
+        {
+            Spacing = 14, Margin = new Thickness(14, 12),
+            Children = { Ui.Text(F("Die Sicherungen von „{0}“ sind verschlüsselt.", "The backups of “{0}” are encrypted.", computer.Name)), KeyEntry, new MatActionBar { Children = { Ui.Button("key", T("Entsperren", "Unlock"), () => _ = UnlockAsync(computer), isPrimary: true) } } }
+        });
+    }
+
+    internal Task UnlockAsync(Computer computer) => TryAsync(async () =>
+    {
+        if (KeyEntry is not { } entry || (_source.SelectedItem as Choice)?.Value is not BackupJob source) return;
+        if (!await entry.UseAsync(text => Task.Run(() => new FolderPlace(Window.Core, source).UnlockAsync(text, Left), Left))) return;
+        _unlocked = computer.Id;
+        // A job that has waited for this key goes on.
+        _ = Window.Backups.RefreshAsync(default);
+        await LoadAsync();
+    });
+
+    /// <summary>For tests: with the computer that is chosen.</summary>
+    internal Task UnlockAsync() => (_computer.SelectedItem as Choice)?.Value is Computer computer ? UnlockAsync(computer) : Task.CompletedTask;
 
     private void Go(string folder) => _ = TryAsync(async () =>
     {

@@ -91,6 +91,12 @@ internal static class Ui
     public static string IconOf(TargetKind kind) => kind switch { TargetKind.Server => "server", TargetKind.Share => "network", _ => "hard-drive" };
     public static string NameOf(TargetKind kind) => kind switch { TargetKind.Server => T("MatBu-Server", "MatBu server"), TargetKind.Share => T("Netzwerkfreigabe", "Network share"), _ => T("Ordner oder Laufwerk", "Folder or drive") };
 
+    /// <summary>The kind of a target, and that it is encrypted.</summary>
+    public static string KindOf(BackupJob job) => NameOf(job.Kind) + (job.IsEncrypted ? T(" · verschlüsselt", " · encrypted") : "");
+
+    /// <summary>Beside a box to tick: what it is, and under it what follows from it.</summary>
+    public static StackPanel Choice(string title, string detail) => new() { Spacing = 2, Margin = new Thickness(4, 0, 0, 0), Children = { Text(title), Text(detail, "MatText.Muted") } };
+
     public static Border Card(Control content, double padding = 18) => new Border { Child = content, Padding = new Thickness(padding) }.Themed("MatCard");
 
     /// <summary>"Mat" and, in the colour of the app, "Bu".</summary>

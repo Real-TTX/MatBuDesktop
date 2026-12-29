@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using MatBu.Services.Repository;
 using MatBuDesktop.Controls;
 using MatBuDesktop.Core.Business;
 using MatBuDesktop.Core.Models;
@@ -12,7 +13,7 @@ namespace MatBuDesktop;
 /// <summary>The menu and one page beside it. Closing it leaves MatBu next to the clock.</summary>
 internal sealed class MainWindow : MatWindow
 {
-    public enum Place { Overview, Restore, History, Targets, Settings, About, Target, Connect, Job }
+    public enum Place { Overview, Restore, History, Targets, Settings, About, Target, Connect, Job, Key }
 
     private static readonly Size Default = new(1180, 780);
     private readonly MatNav _nav = new() { AppName = App.ProductName, Version = App.ShortVersion, Channel = App.Channel };
@@ -90,24 +91,42 @@ internal sealed class MainWindow : MatWindow
     {
         // Without a job the overview is the first step: where to.
         if (place == Place.Overview && Backups.Jobs.Count == 0) place = Place.Target;
-        if (place != _place || with is not null || _page is null)
+        if (place == _place && with is null && _page is not null) Refresh();
+        else
         {
-            _place = place;
-            _page?.Leave();
-            _host.Content = _page = place switch
+            Show(place, place switch
             {
                 Place.Target => new TargetPage(this),
                 Place.Connect => new ConnectPage(this),
                 Place.Job => new JobPage(this, with ?? new BackupJob()),
+                Place.Key when with is not null => Core.Keys.Find(with.KeyId) is { } key ? new KeyPage(this, with, key) : new UnlockPage(this, with),
                 Place.Restore => new RestorePage(this, with),
                 Place.History => new HistoryPage(this),
                 Place.Targets => new TargetsPage(this),
                 Place.Settings => new SettingsPage(this),
                 Place.About => new AboutPage(this),
                 _ => new OverviewPage(this)
-            };
+            });
         }
+    }
+
+    /// <summary>A page that is about more than a job.</summary>
+    internal void Show(Place place, Page page)
+    {
+        _page?.Leave();
+        (_place, _host.Content, _page) = (place, page, page);
         Refresh();
+    }
+
+    /// <summary>The key of the target that is being added. Whoever goes back and forth sees the same one, or the file they have saved would be of no use.</summary>
+    internal RepositoryKey? NewKey { get; set; }
+
+    /// <summary>From a new target on to its folders; when it is to be encrypted and has no key yet, there first.</summary>
+    /// <param name="keyId">The key of what is there already.</param>
+    internal void SetUp(BackupJob job, string keyId, bool isEncrypted)
+    {
+        if (isEncrypted && keyId.Length == 0) Show(Place.Key, new KeyPage(this, job, NewKey ??= RepositoryKey.Create(), isNew: true));
+        else Go(Place.Job, job with { KeyId = keyId });
     }
 
     public void ShowSettings(SettingsTab tab)
@@ -157,7 +176,7 @@ internal sealed class MainWindow : MatWindow
         {
             Place.About => null,
             Place.Target when Backups.Jobs.Count == 0 => _items[Place.Overview],
-            Place.Target or Place.Connect or Place.Job => _items[Place.Targets],
+            Place.Target or Place.Connect or Place.Job or Place.Key => _items[Place.Targets],
             _ => _items[_place]
         });
         _page?.Refresh();

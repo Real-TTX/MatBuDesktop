@@ -37,6 +37,7 @@ public sealed class Backups : IAsyncDisposable
         var same = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         job = job with { Folders = [.. job.Folders.Select(Path.GetFullPath).Distinct(same)], EveryHours = Math.Clamp(job.EveryHours, 0, 24 * 7), Name = job.Name.Trim() is { Length: > 0 } name ? name : NameOf(job.Target) };
         if (job.IsLocal && job.Folders.Any(folder => ComputerPaths.IsInside(folder, Path.Combine(job.Target, FolderPlace.Folder)))) throw new ArgumentException(T("Das Ziel der Sicherung kann nicht selbst gesichert werden.", "The target of the backup cannot be backed up itself."));
+        RequireEncryption(job);
         if (!job.IsLocal && OfServer is { } other && other.Id != job.Id) throw new ArgumentException(T("Auf dieses MatBu wird schon gesichert.", "There already is a backup to this MatBu."));
         _app.Settings.Update(settings => settings with { Jobs = settings.Jobs.Any(item => item.Id == job.Id) ? [.. settings.Jobs.Select(item => item.Id == job.Id ? job : item)] : [.. settings.Jobs, job] });
         if (Find(job.Id) is not { } known) _jobs = [.. _jobs, known = Watch(job.Id)];
@@ -44,7 +45,23 @@ public sealed class Backups : IAsyncDisposable
         return known;
     }
 
-    /// <summary>The backups so far stay where they are.</summary>
+    /// <summary>Whether a target is encrypted is settled when it is added, and all jobs of this computer there share its backups.</summary>
+    private void RequireEncryption(BackupJob job)
+    {
+        if (Find(job.Id) is { } before)
+        {
+            if (before.Job.KeyId != job.KeyId) throw new ArgumentException(T("Die Verschlüsselung eines Ziels lässt sich nicht ändern.", "The encryption of a target cannot be changed."));
+            return;
+        }
+        if (!job.IsLocal && job.IsEncrypted) throw new ArgumentException(T("Dort verschlüsselt der Server.", "The server encrypts there."));
+        if (_jobs.Select(item => item.Job).FirstOrDefault(item => item.IsSamePlace(job)) is { } same && same.KeyId != job.KeyId)
+            throw new ArgumentException(string.Format(same.IsEncrypted
+                ? T("Auf dieses Ziel sichert „{0}“ schon verschlüsselt, mit einem anderen Schlüssel.", "“{0}” already backs up to this target encrypted, with another key.")
+                : T("Auf dieses Ziel sichert „{0}“ schon unverschlüsselt.", "“{0}” already backs up to this target without encryption."), same.Name));
+        if (job.IsEncrypted && _app.Keys.Find(job.KeyId) is null) throw new KeyMissingException(job.Target);
+    }
+
+    /// <summary>The backups so far stay where they are, and so does the key of encrypted ones.</summary>
     public async Task RemoveAsync(string id)
     {
         if (Find(id) is not { } job) return;
@@ -100,13 +117,15 @@ public sealed class Backups : IAsyncDisposable
             await RefreshAsync(_end.Token);
             for (var round = 1; await timer.WaitForNextTickAsync(_end.Token); round++)
             {
-                // Only MatBu has news of its own; a drive is left asleep.
-                if (round % 45 == 0 && OfServer is { } server) await server.RefreshAsync(_end.Token);
+                if (round % 45 == 0) await AskAgainAsync(_end.Token);
                 await StartDueAsync();
             }
         }
         catch (OperationCanceledException) { }
     }
+
+    /// <summary>Only MatBu has news of its own, and the keyring of the system may have been locked when this program started; every other drive is left asleep.</summary>
+    internal Task AskAgainAsync(CancellationToken cancellationToken) => Task.WhenAll(_jobs.Where(item => !item.Job.IsLocal || item.Status.State == JobState.Locked).Select(item => item.RefreshAsync(cancellationToken)));
 
     /// <summary>One at a time, for the sake of the disk; one that only waits for its connection holds up nobody.</summary>
     internal async Task StartDueAsync()

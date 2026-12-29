@@ -103,7 +103,7 @@ internal sealed class BackupList : UserControl
     }
 
     /// <summary>Different as soon as there is another backup, or a target comes and goes.</summary>
-    internal static string Mark(Backups backups) => string.Join('|', backups.Jobs.Select(item => item.Status).Select(status => $"{status.Job.Id} {status.Job.Name} {status.LastBackup:O} {status.State is JobState.Missing or JobState.Disconnected}"));
+    internal static string Mark(Backups backups) => string.Join('|', backups.Jobs.Select(item => item.Status).Select(status => $"{status.Job.Id} {status.Job.Name} {status.LastBackup:O} {status.State is JobState.Missing or JobState.Disconnected or JobState.Locked}"));
 
     /// <summary>Loads when there is a new one since the last time.</summary>
     public void Refresh(CancellationToken cancellationToken)
@@ -114,19 +114,21 @@ internal sealed class BackupList : UserControl
         _ = LoadAsync(now, cancellationToken);
     }
 
-    /// <summary>What there is of every job, the newest first, and the names of those that do not answer.</summary>
+    /// <summary>What there is of every job, the newest first, and a sentence about each that cannot be read.</summary>
     internal static async Task<(IReadOnlyList<(BackupJob Job, BackupVersion Version)> Found, IReadOnlyList<string> Away)> LoadAllAsync(MainWindow window, CancellationToken cancellationToken)
     {
         var (found, away) = (new List<(BackupJob Job, BackupVersion Version)>(), new List<string>());
         foreach (var job in window.Backups.Jobs.Select(item => item.Job))
         {
             try { found.AddRange((await Task.Run(() => window.Core.PlaceOf(job).ComputersAsync(isOnlyThis: true, cancellationToken), cancellationToken)).SelectMany(item => item.Versions).Select(version => (job, version))); }
-            catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException or IOException or UnauthorizedAccessException or RepositoryException or TimeoutException) { away.Add(job.Name); }
+            catch (KeyMissingException) { away.Add(F("Für „{0}“ fehlt der Schlüssel.", "The key of “{0}” is missing.", job.Name)); }
+            catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException or IOException or UnauthorizedAccessException or RepositoryException or TimeoutException)
+            {
+                away.Add(F("„{0}“ ist gerade nicht erreichbar.", "“{0}” cannot be reached right now.", job.Name));
+            }
         }
         return ([.. found.OrderByDescending(item => item.Version.Date)], away);
     }
-
-    internal static string AwayText(string name) => F("„{0}“ ist gerade nicht erreichbar.", "“{0}” cannot be reached right now.", name);
 
     private async Task LoadAsync(string wanted, CancellationToken cancellationToken)
     {
@@ -138,7 +140,7 @@ internal sealed class BackupList : UserControl
             _rows.Children.Clear();
             if (found.Count == 0 && away.Count == 0) Say(T("Noch keine Sicherung.", "No backup yet."));
             foreach (var (job, version) in found.Take(_limit)) _rows.Children.Add(Line(version, _window.Backups.Jobs.Count > 1 ? job.Name + ", " : ""));
-            foreach (var name in away) Say(AwayText(name), isMore: true);
+            foreach (var sentence in away) Say(sentence, isMore: true);
         }
         catch (OperationCanceledException) { }
     }

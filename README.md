@@ -53,7 +53,7 @@ MatBu sieht alle sechs Stunden nach, prüft die Prüfsumme und tauscht sich aus,
 
 Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 
-`matbu connect <Adresse>` zeigt eine Adresse und einen Code; dort im Browser anmelden und bestätigen. Dann `matbu add matbu <Ordner> …`, ohne Server `matbu add <Ziel> <Ordner> …`, danach `matbu backup`, `matbu versions`, `matbu restore 1 <Version> <Zielordner>`; `matbu status` zählt die Sicherungen auf. Mit `MATBU_DATA_DIR` benutzt MatBu einen eigenen Datenordner.
+`matbu connect <Adresse>` zeigt eine Adresse und einen Code; dort im Browser anmelden und bestätigen. Dann `matbu add matbu <Ordner> …`, ohne Server `matbu add <Ziel> <Ordner> …` (verschlüsselt mit `matbu add --encrypt …`), danach `matbu backup`, `matbu versions`, `matbu restore 1 <Version> <Zielordner>`; `matbu status` zählt die Sicherungen auf. `matbu key 1 <Datei>` speichert den Schlüssel eines verschlüsselten Ziels, `matbu unlock 1 <Datei>` nimmt ihn auf einem anderen Computer an; ohne Datei zeigt oder fragt MatBu ihn, nie steht er in der Befehlszeile. Mit `MATBU_DATA_DIR` benutzt MatBu einen eigenen Datenordner.
 
 ## Ohne Server
 
@@ -62,6 +62,9 @@ Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 - Ist das Ziel nicht da, wartet MatBu. Liegt dort etwas anderes als bisher, schreibt es nichts und fragt.
 - Höchstens einmal am Tag räumt MatBu nach einer Sicherung auf: alte Stände gehen (die letzten drei nie, und keiner, solange plötzlich viele Dateien fehlen), ein Teil des Ziels wird gelesen und verglichen.
 - Ein NAS wird über den Pfad des Systems benutzt (`\\nas\ordner`, `/Volumes/…`), mit der Anmeldung des Systems; MatBu merkt sich kein Kennwort.
+- **Verschlüsselt, wenn du willst:** Beim Anlegen „Sicherungen verschlüsseln“ ankreuzen. MatBu zeigt einen Wiederherstellungsschlüssel und schreibt erst, wenn du bestätigst, dass du ihn aufbewahrt hast. Am Ziel sind dann weder Inhalte noch Namen von Dateien lesbar (AES-256-GCM), nur der Name des Computers, Größen und Zeiten bleiben sichtbar.
+- Der Schlüssel gehört zum Ziel: Alle Sicherungen dieses Computers dort benutzen denselben, und nachträglich lässt sich daran nichts ändern. MatBu vergisst ihn nicht, auch wenn das Ziel entfernt wird; zu sehen ist er unter **Ziele → Bearbeiten → Allgemein**.
+- Auf einem neuen Computer fragt MatBu nach dem Schlüssel, beim Wiederherstellen und beim Anlegen des Ziels. Ohne ihn liest niemand die Sicherungen, auch MatBu nicht.
 - **Weniger Schutz als mit einem Server:** Wer den Computer in der Hand hat, auch ein Erpressungstrojaner, kann die Sicherungen auf dem Laufwerk löschen. Ein MatBu lässt das nicht zu.
 
 ## Was gilt
@@ -70,4 +73,5 @@ Ohne Fenster geht es mit `src/MatBuDesktop.Cli`:
 - In einer Version ist unter Windows das Laufwerk der oberste Ordner: `C:\Users\Anna` heißt dort `C/Users/Anna`. Fehlt ein Laufwerk, bleibt sein letzter Stand erhalten.
 - Dateien, die nur in der Cloud liegen (OneDrive, iCloud), lädt MatBu nicht herunter. Gab es schon einen Stand von ihnen, bleibt er.
 - Wiederhergestellt wird in einen eigenen Ordner, nie über die Originale.
-- Das Token des Computers liegt unter Windows verschlüsselt (DPAPI) im Datenordner, auf dem Mac im Schlüsselbund.
+- Das Token des Computers und die Schlüssel verschlüsselter Ziele liegen unter Windows verschlüsselt (DPAPI) im Datenordner, auf dem Mac im Schlüsselbund, unter Linux im Schlüsselbund des Desktops (gibt es keinen, in einer Datei, die nur du lesen kannst). Mit `MATBU_DATA_DIR` liegen sie auf Mac und Linux als solche Dateien im Datenordner.
+- Ein verschlüsseltes Ziel auf einem verbundenen MatBu richtet der Admin dort ein; hier ist dafür nichts zu tun.

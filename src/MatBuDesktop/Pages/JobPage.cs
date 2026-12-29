@@ -28,7 +28,7 @@ internal sealed class JobPage : Page
     private static readonly int[] Hours = [1, 4, 24, 0], Days = [30, 90, 365, 0];
 
     public JobPage(MainWindow window, BackupJob job) : base(window, window.Backups.Find(job.Id) is null ? T("Was soll gesichert werden?", "What should be backed up?") : F("Ziel „{0}“", "Target “{0}”", job.Name),
-        $"{Ui.NameOf(job.Kind)} · {(job.IsLocal ? job.Target : window.Core.Settings.Read().Server)}")
+        $"{Ui.KindOf(job)} · {(job.IsLocal ? job.Target : window.Core.Settings.Read().Server)}")
     {
         (_job, _isNew) = (job, window.Backups.Find(job.Id) is null);
         _start = Ui.Button(_isNew ? "upload" : "save", _isNew ? T("Sicherung starten", "Start the backup") : T("Speichern", "Save"), Save, isPrimary: true);
@@ -52,7 +52,14 @@ internal sealed class JobPage : Page
         void AddTab(string title, Control content) => tabs.Items.Add(new TabItem { Header = title, Content = MatPage.FormBody(content, 880) });
         AddTab(T("Ordner", "Folders"), folders);
         AddTab(T("Zeitplan", "Schedule"), schedule);
-        AddTab(T("Allgemein", "General"), new MatFormField { Label = "Name", Hint = T("So heißt das Ziel in MatBu.", "The name of the target in MatBu."), Content = _name });
+        var general = new StackPanel { Spacing = 14, Children = { new MatFormField { Label = "Name", Hint = T("So heißt das Ziel in MatBu.", "The name of the target in MatBu."), Content = _name } } };
+        if (job.IsLocal) general.Children.Add(new MatSettingRow
+        {
+            Title = T("Verschlüsselung", "Encryption"), BorderThickness = default,
+            Description = job.IsEncrypted ? T("Nur mit deinem Schlüssel lesbar.", "Only your key can read the backups.") : T("Aus. Einschalten lässt sie sich nur bei einem neuen Ziel.", "Off. Only a new target can be encrypted."),
+            Content = job.IsEncrypted && !_isNew ? Ui.Button("key", T("Schlüssel anzeigen", "Show the key"), () => window.Go(MainWindow.Place.Key, job)) : null
+        });
+        AddTab(T("Allgemein", "General"), general);
         Frame.Body = tabs;
         Frame.SetFooter(MatPage.FormActions(_start, Ui.Button("back", T("Zurück", "Back"), () => window.Go(window.Backups.Jobs.Count == 0 ? MainWindow.Place.Overview : MainWindow.Place.Targets)), _isNew ? null : Ui.Danger("trash", T("Entfernen", "Remove"), () => _ = DeleteAsync())));
 
@@ -149,6 +156,7 @@ internal sealed class JobPage : Page
         var saved = Window.Backups.Save(_job with { Folders = Chosen, EveryHours = Hours[_every.SelectedIndex], KeepDays = Days[_keep.SelectedIndex], Name = _name.Text ?? "" });
         if (_isNew)
         {
+            Window.NewKey = null;
             saved.Start();
             // The setup of Windows asks; a Mac and Linux have none, and without it nothing is backed up after the next start.
             if (!OperatingSystem.IsWindows()) App.StartsWithComputer?.Set(true);

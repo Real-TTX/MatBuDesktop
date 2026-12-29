@@ -19,10 +19,11 @@ public sealed class MatBuApp : IDisposable
         (Paths, Version, Time) = (paths, version, time ?? TimeProvider.System);
         _logs = LoggerFactory.Create(logging => logging.AddProvider(new FileLog(paths.LogFolder)));
         _tokens = new TokenStore(paths);
+        Keys = new KeyStore(paths);
         // Whoever asks sets the limits: a block over a slow line takes its time.
         _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15) }) { Timeout = Timeout.InfiniteTimeSpan };
         Settings = new JsonFile<AppSettings>(paths.SettingsFile);
-        Repositories = new FolderRepositories(paths.DataFolder, _logs, Time);
+        Repositories = new FolderRepositories(paths.DataFolder, Keys, _logs, Time);
     }
 
     /// <summary>What people call this computer; MATBU_COMPUTER_NAME gives it another one, for example for pictures.</summary>
@@ -32,11 +33,18 @@ public sealed class MatBuApp : IDisposable
     public string Version { get; }
     public TimeProvider Time { get; }
     public JsonFile<AppSettings> Settings { get; }
+    /// <summary>Of the encrypted targets.</summary>
+    public KeyStore Keys { get; }
     internal FolderRepositories Repositories { get; }
 
     public BackupJob? FindJob(string id) => Settings.Read().Jobs.FirstOrDefault(job => job.Id == id);
     public JsonFile<BackupState> StateOf(string jobId) => _states.GetOrAdd(jobId, id => new JsonFile<BackupState>(Path.Combine(Paths.DataFolder, "jobs", id + ".json")));
     public BackupPlace PlaceOf(BackupJob job) => job.IsLocal ? new FolderPlace(this, job) : new ServerPlace(this);
+    /// <summary>
+    /// For the lists of files a backup keeps on this computer. With an encrypted target none of them is readable, also of the other jobs: they are about the same files. Null without one.
+    /// </summary>
+    internal MatBu.Services.Repository.RepositoryKey? StateKeyFor(BackupJob job) => job.IsEncrypted ? Keys.Find(job.KeyId)
+        : Settings.Read().Jobs.Where(item => item.IsEncrypted).Select(item => Keys.Find(item.KeyId)).FirstOrDefault(key => key is not null)?.ForState();
     public bool IsConnected => Settings.Read().Server.Length > 0 && _tokens.Read() is not null;
 
     public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();
