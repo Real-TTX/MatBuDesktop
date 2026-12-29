@@ -111,13 +111,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: What the window needs
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 libwebkit2gtk-4.1-0 > /dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 gnome-keyring libwebkit2gtk-4.1-0 > /dev/null
       - name: Build
         run: |
           dotnet build src/MatBuDesktop.Cli -c Release
           dotnet build src/MatBuDesktop -c Release
       - name: Test
         run: dotnet test tests/MatBuDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Where the keys lie
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-keys.sh "$(find src/MatBuDesktop.Cli/bin/Release -name matbu -type f | head -1)"
       - name: Package, install, start and remove
         if: ${{ !cancelled() }}
         run: |
