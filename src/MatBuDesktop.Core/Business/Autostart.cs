@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace MatBuDesktop.Core.Business;
 
-/// <summary>Starts MatBu when the person signs in, without a window. Windows: a value under Run of the user; macOS: a launch agent.</summary>
+/// <summary>Starts MatBu when the person signs in, without a window. Windows: a value under Run of the user; macOS: a launch agent; Linux: ~/.config/autostart.</summary>
 public sealed class Autostart(string executable, string? place = null)
 {
     public const string Argument = "--background";
@@ -13,11 +13,16 @@ public sealed class Autostart(string executable, string? place = null)
     private string RunKey => place ?? @"Software\Microsoft\Windows\CurrentVersion\Run";
     private string AgentFile => Path.Combine(place ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents"), Label + ".plist");
 
-    public bool IsOn => OperatingSystem.IsWindows() ? ReadValue() : File.Exists(AgentFile);
+    public bool IsOn => OperatingSystem.IsWindows() ? ReadValue() : File.Exists(OperatingSystem.IsLinux() && place is null ? LinuxApp.AutostartFile("MatBu") : AgentFile);
 
     public void Set(bool isOn)
     {
         if (OperatingSystem.IsWindows()) WriteValue(isOn);
+        else if (OperatingSystem.IsLinux() && place is null)
+        {
+            if (isOn) LinuxApp.WriteAutostart("MatBu", executable, Argument);
+            else LinuxApp.RemoveAutostart("MatBu");
+        }
         else if (isOn)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(AgentFile)!);

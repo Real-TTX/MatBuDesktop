@@ -58,7 +58,7 @@ internal sealed class Updater : IDisposable
         {
             if (await Task.Run(() => _updates.LoadAsync(default)) is not { } package) return;
             await Task.Run(() => _updates.Start(package, withWindow));
-            if (OperatingSystem.IsMacOS()) (Avalonia.Application.Current as App)?.Quit();
+            if (!OperatingSystem.IsWindows()) (Avalonia.Application.Current as App)?.Quit();
         }
         finally { _isBusy = false; }
     }

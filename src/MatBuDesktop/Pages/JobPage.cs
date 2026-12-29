@@ -77,7 +77,8 @@ internal sealed class JobPage : Page
     private static bool IsOnSameDrive(string target, IEnumerable<string> folders)
     {
         if (target.Length == 0) return false;
-        string DriveOf(string path) => OperatingSystem.IsWindows() ? Path.GetPathRoot(Path.GetFullPath(path)) ?? "" : path.StartsWith("/Volumes/", StringComparison.Ordinal) ? path.Split('/')[2] : "";
+        string DriveOf(string path) => OperatingSystem.IsWindows() ? Path.GetPathRoot(Path.GetFullPath(path)) ?? "" : path.StartsWith("/Volumes/", StringComparison.Ordinal) ? path.Split('/')[2]
+            : OperatingSystem.IsLinux() ? DriveInfo.GetDrives().Select(drive => drive.Name).Where(root => root == "/" || path == root || path.StartsWith(root + "/", StringComparison.Ordinal)).MaxBy(root => root.Length) ?? "" : "";
         return folders.Any(folder => Same.Equals(DriveOf(folder), DriveOf(target)));
     }
 
@@ -149,8 +150,8 @@ internal sealed class JobPage : Page
         if (_isNew)
         {
             saved.Start();
-            // The setup of Windows asks; a Mac has none, and without it nothing is backed up after the next start.
-            if (OperatingSystem.IsMacOS()) App.StartsWithComputer?.Set(true);
+            // The setup of Windows asks; a Mac and Linux have none, and without it nothing is backed up after the next start.
+            if (!OperatingSystem.IsWindows()) App.StartsWithComputer?.Set(true);
         }
         Window.Go(MainWindow.Place.Overview);
         return Task.CompletedTask;

@@ -4,7 +4,7 @@
 set -eu
 cd "$1"
 sum() { sha256sum "$1" | cut -d' ' -f1; }
-for file in MatBuSetup.exe MatBu-macOS-arm64.zip MatBu-macOS-x64.zip MatBu-macOS-arm64.dmg MatBu-macOS-x64.dmg; do [ -s "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
+for file in MatBuSetup.exe MatBu-macOS-arm64.zip MatBu-macOS-x64.zip MatBu-macOS-arm64.dmg MatBu-macOS-x64.dmg MatBu-linux-x64.tar.gz; do [ -s "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
 cat > matbu-update.json <<JSON
 {
   "version": "$2",
@@ -16,7 +16,8 @@ cat > matbu-update.json <<JSON
   "packages": {
     "win-x64": { "file": "MatBuSetup.exe", "sha256": "$(sum MatBuSetup.exe)" },
     "osx-arm64": { "file": "MatBu-macOS-arm64.zip", "sha256": "$(sum MatBu-macOS-arm64.zip)" },
-    "osx-x64": { "file": "MatBu-macOS-x64.zip", "sha256": "$(sum MatBu-macOS-x64.zip)" }
+    "osx-x64": { "file": "MatBu-macOS-x64.zip", "sha256": "$(sum MatBu-macOS-x64.zip)" },
+    "linux-x64": { "file": "MatBu-linux-x64.tar.gz", "sha256": "$(sum MatBu-linux-x64.tar.gz)" }
   }
 }
 JSON

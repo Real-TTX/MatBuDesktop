@@ -61,8 +61,9 @@ internal sealed class TargetPage : Page
         (_field.IsVisible, _server.IsVisible) = (Kind != TargetKind.Server, Kind == TargetKind.Server);
         _field.Label = isShare ? T("Netzwerkpfad", "Network path") : T("Ordner", "Folder");
         _field.Hint = !isShare ? null : OperatingSystem.IsMacOS() ? T("Verbinde die Freigabe zuerst im Finder und wähle sie dann hier aus.", "Connect the share in the Finder first, then choose it here.")
+            : OperatingSystem.IsLinux() ? T("Binde die Freigabe zuerst im System ein und wähle sie dann hier aus.", "Mount the share in the system first, then choose it here.")
             : T("MatBu nutzt deine Anmeldung von Windows.", "MatBu uses the sign-in of Windows.");
-        _path.Watermark = isShare ? OperatingSystem.IsMacOS() ? "/Volumes/Backup" : @"\\nas\backup" : "";
+        _path.Watermark = isShare ? OperatingSystem.IsMacOS() ? "/Volumes/Backup" : OperatingSystem.IsLinux() ? "/mnt/backup" : @"\\nas\backup" : "";
         _server.Text = Window.Core.IsConnected ? F("Verbunden mit {0}.", "Connected to {0}.", Window.Core.Settings.Read().Server) : T("Als Nächstes meldest du dich im Browser an.", "Next you sign in with the browser.");
     }
 

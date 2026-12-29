@@ -98,8 +98,47 @@ jobs:
           path: packed/all/
           retention-days: 3
 
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: What the window needs
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 libwebkit2gtk-4.1-0 > /dev/null
+      - name: Build
+        run: |
+          dotnet build src/MatBuDesktop.Cli -c Release
+          dotnet build src/MatBuDesktop -c Release
+      - name: Test
+        run: dotnet test tests/MatBuDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Package, install, start and remove
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet publish src/MatBuDesktop -c Release -r linux-x64 --self-contained -o publish/linux-x64 ${{ needs.version.outputs.props }}
+          bash scripts/package-linux.sh publish/linux-x64 linux-x64 "${{ needs.version.outputs.version }}" packed
+          bash scripts/smoke-linux.sh packed/MatBu-linux-x64.tar.gz shots/start
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-linux
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux
+          path: packed/
+          retention-days: 3
+
   release:
-    needs: [version, test]
+    needs: [version, test, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,7 +163,7 @@ jobs:
         run: |
           cd packages
           gh release view release-channel > /dev/null 2>&1 || gh release create release-channel --target "$GITHUB_SHA" --title MatBu --notes "Immer die neueste Version. Windows: MatBuSetup.exe. Mac: MatBu-macOS-arm64.dmg (Apple Silicon) oder -x64.dmg (Intel). Installierte Versionen aktualisieren sich von hier aus selbst."
-          gh release upload release-channel MatBuSetup.exe MatBu-macOS-*.dmg MatBu-macOS-*.zip --clobber
+          gh release upload release-channel MatBuSetup.exe MatBu-macOS-*.dmg MatBu-macOS-*.zip MatBu-linux-x64.tar.gz --clobber
           gh release upload release-channel matbu-update.json --clobber
           gh release edit release-channel --title "MatBu $VERSION (neueste Version)"
           mv MatBuSetup.exe "MatBuSetup-$VERSION.exe"; for arch in arm64 x64; do mv MatBu-macOS-$arch.dmg "MatBu-$VERSION-macOS-$arch.dmg"; done

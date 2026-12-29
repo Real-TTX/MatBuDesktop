@@ -45,7 +45,7 @@ public sealed class MatBuApp : IDisposable
     public object Describe() => new
     {
         deviceName = ComputerName,
-        platform = OperatingSystem.IsMacOS() ? "macos" : "windows",
+        platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : "windows",
         systemVersion = OperatingSystem.IsMacOS() ? "macOS " + Environment.OSVersion.Version.ToString(2) : RuntimeInformation.OSDescription.Replace("Microsoft ", ""),
         appVersion = Version
     };

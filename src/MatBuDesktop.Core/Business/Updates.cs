@@ -22,7 +22,7 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
     private static readonly string Feed = $"https://github.com/{Repository}/releases/download/{Channel}-channel/";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static string Platform { get; } = (OperatingSystem.IsWindows() ? "win-" : "osx-") + (OperatingSystem.IsMacOS() && RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
+    public static string Platform { get; } = (OperatingSystem.IsWindows() ? "win-" : OperatingSystem.IsLinux() ? "linux-" : "osx-") + (OperatingSystem.IsMacOS() && RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
 
     private int _loadedBuild;
 
@@ -46,7 +46,7 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
     /// <summary>Before the installation starts: whatever stops it leaves the old build, which finds this number again.</summary>
     internal void RememberAttempt(int number) => File.WriteAllText(AttemptFile, number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-    private static bool CanReplaceThis => !OperatingSystem.IsMacOS() || CanReplace(BundleOf(Environment.ProcessPath), IsWritable);
+    private static bool CanReplaceThis => OperatingSystem.IsLinux() ? LinuxApp.Current is not null : !OperatingSystem.IsMacOS() || CanReplace(BundleOf(Environment.ProcessPath), IsWritable);
 
     /// <summary>Whether this person may replace the bundle: not one an administrator installed for them, nor one that runs from the disk image.</summary>
     internal static bool CanReplace(string? bundle, Func<string, bool> isWritable) =>
@@ -122,6 +122,7 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
         RememberAttempt(_loadedBuild);
         if (OperatingSystem.IsWindows())
             Process.Start(new ProcessStartInfo(package, withWindow ? [Installation.Update, Installation.Show] : [Installation.Update]) { UseShellExecute = false, WorkingDirectory = Folder })?.Dispose();
+        else if (OperatingSystem.IsLinux()) LinuxApp.StartReplacement(package, Folder, Path.Combine(paths.LogFolder, "update.log"), withWindow ? "" : Autostart.Argument);
         else StartDetached(ReplaceBundle(package, BundleOf(Environment.ProcessPath!) ?? throw new InvalidOperationException("MatBu does not run as an app."), Environment.ProcessId, withWindow));
     }
 
@@ -160,5 +161,5 @@ public sealed class Updates(AppPaths paths, HttpClient http, string channel, int
     }
 
     private static bool IsSafe(UpdatePackage package) => package.File == Path.GetFileName(package.File) && package.Sha256.Length == 64
-        && (package.File.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || package.File.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) && package.File.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '.' or '-' or '_');
+        && (package.File.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || package.File.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || package.File.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)) && package.File.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '.' or '-' or '_');
 }

@@ -16,6 +16,7 @@
     <Using Include="MatBuDesktop.Core.Infrastructure.CoreLanguage" Static="true" />
     <Using Include="Microsoft.Extensions.Logging" />
     <InternalsVisibleTo Include="MatBuDesktop.Tests" />
+    <InternalsVisibleTo Include="MatBuDesktop" />
   </ItemGroup>
 
   <ItemGroup>

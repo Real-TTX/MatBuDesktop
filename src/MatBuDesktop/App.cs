@@ -36,7 +36,7 @@ public sealed class App : Application
 
     /// <summary>null while MatBu runs from a folder of the developer: then there is nothing to start by itself.</summary>
     public static Autostart? StartsWithComputer => OperatingSystem.IsWindows() ? InstallationFor(AppPaths.Find()) is var installation && installation.IsThis(Environment.ProcessPath) ? installation.Autostart : null
-        : Environment.ProcessPath is { } path && path.Contains(".app/Contents/MacOS/", StringComparison.Ordinal) ? new Autostart(path) : null;
+        : Environment.ProcessPath is { } path && (path.Contains(".app/Contents/MacOS/", StringComparison.Ordinal) || LinuxApp.Current is not null) ? new Autostart(path) : null;
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static Installation InstallationFor(AppPaths paths) => new(InstallPlaces.Default, Version, () =>

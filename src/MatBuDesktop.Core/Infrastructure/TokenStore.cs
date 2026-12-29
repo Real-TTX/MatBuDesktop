@@ -6,7 +6,7 @@ using System.Text;
 namespace MatBuDesktop.Core.Infrastructure;
 
 /// <summary>
-/// Keeps the token of this computer where only this user can read it: on Windows encrypted by the system (DPAPI) in the data folder, on a Mac in the keychain. With a
+/// Keeps the token of this computer where only this user can read it: on Windows encrypted by the system (DPAPI) in the data folder, on a Mac in the keychain, on Linux in the keyring of the desktop. With a
 /// separate data folder (<see cref="AppPaths.IsSeparate"/>) on a Mac it is a file only the user can read.
 /// </summary>
 public sealed class TokenStore(AppPaths paths)
@@ -18,6 +18,11 @@ public sealed class TokenStore(AppPaths paths)
 
     public void Save(string token)
     {
+        if (OperatingSystem.IsLinux() && !paths.IsSeparate)
+        {
+            Business.LinuxApp.SaveSecret(Service, Environment.UserName, token);
+            return;
+        }
         if (UsesKeychain)
         {
             // Over the input, not as an argument: every program can see the arguments of the others.
@@ -35,6 +40,7 @@ public sealed class TokenStore(AppPaths paths)
     {
         try
         {
+            if (OperatingSystem.IsLinux() && !paths.IsSeparate) return Business.LinuxApp.ReadSecret(Service, Environment.UserName);
             if (UsesKeychain) return RunSecurity($"find-generic-password -a \"{Environment.UserName}\" -s {Service} -w\n").Trim() is { Length: > 0 } found ? found : null;
             if (!File.Exists(TokenFile)) return null;
             var content = File.ReadAllBytes(TokenFile);
@@ -46,7 +52,8 @@ public sealed class TokenStore(AppPaths paths)
 
     public void Delete()
     {
-        if (UsesKeychain) RunSecurity($"delete-generic-password -a \"{Environment.UserName}\" -s {Service}\n");
+        if (OperatingSystem.IsLinux() && !paths.IsSeparate) Business.LinuxApp.DeleteSecret(Service, Environment.UserName);
+        else if (UsesKeychain) RunSecurity($"delete-generic-password -a \"{Environment.UserName}\" -s {Service}\n");
         else File.Delete(TokenFile);
     }
 
