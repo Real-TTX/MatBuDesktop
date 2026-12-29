@@ -168,3 +168,4 @@ jobs:
           gh release edit release-channel --title "MatBu $VERSION (neueste Version)"
           mv MatBuSetup.exe "MatBuSetup-$VERSION.exe"; for arch in arm64 x64; do mv MatBu-macOS-$arch.dmg "MatBu-$VERSION-macOS-$arch.dmg"; done
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MatBu $VERSION" --generate-notes "MatBuSetup-$VERSION.exe" MatBu-$VERSION-macOS-*.dmg
+          gh release upload "v$VERSION" *-linux-x64.tar.gz
