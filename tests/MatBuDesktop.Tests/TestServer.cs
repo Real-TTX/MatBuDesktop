@@ -44,7 +44,9 @@ public sealed class TestServer : IDisposable
     }
 
     /// <summary>The program of the computer, with the same files each time.</summary>
-    public MatBuApp Start() => new(new AppPaths(Path.Combine(_root, "client")) { IsSeparate = true }, "test", Way);
+    public MatBuApp Start(string computer = "client") => new(new AppPaths(Path.Combine(_root, computer)) { IsSeparate = true }, "test", Way);
+
+    public void LoseKeys() => Directory.Delete(Path.Combine(_root, "client", "keys"), recursive: true);
 
     public void Confirm(string code) => DesktopLogic.Connect(Admin, code);
 

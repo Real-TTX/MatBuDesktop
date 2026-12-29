@@ -15,6 +15,7 @@ internal sealed record JobAction(string Icon, string Text, Action Do)
         JobState.Running or JobState.Waiting => new("pause", T("Anhalten", "Pause"), () => _ = job.PauseAsync()),
         JobState.Paused => new("play", T("Weiter", "Go on"), job.Start),
         JobState.Disconnected => new("login", T("Verbinden", "Connect"), () => window.Go(MainWindow.Place.Connect)),
+        JobState.Locked => new("key", T("Schlüssel eingeben", "Enter the key"), () => window.Go(MainWindow.Place.Key, job.Job)),
         JobState.NoRoom => new("folder", T("Ordner ändern", "Change folders"), () => window.Go(MainWindow.Place.Job, job.Job)),
         JobState.Held => new("check", T("Das stimmt so", "This is right"), job.Release),
         _ => new("upload", T("Jetzt sichern", "Back up now"), job.Start)
@@ -85,7 +86,7 @@ internal sealed class TargetsPage : Page
     {
         var tile = MatLayout.IconTile(Ui.IconOf(entry.Job.Kind), 34, 17, MatTone.Accent).Docked(Dock.Left);
         tile.Margin = new Thickness(0, 0, 12, 0);
-        return new DockPanel { Children = { tile, MatTable.TwoLineCell(entry.Job.Name, Ui.NameOf(entry.Job.Kind)) } };
+        return new DockPanel { Children = { tile, MatTable.TwoLineCell(entry.Job.Name, Ui.KindOf(entry.Job)) } };
     }
 
     private static Control StateCell(Entry entry)

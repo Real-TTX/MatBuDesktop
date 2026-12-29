@@ -32,6 +32,8 @@ public static class ComputerPaths
         return false;
     }
 
+    public static bool IsSame(string path, string other) => IsInside(path, other) && IsInside(other, path);
+
     public static bool IsWithin(string path, string folder) =>
         path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && (path.Length == folder.Length || folder.Length == 0 || path[folder.Length] == '/');
 }

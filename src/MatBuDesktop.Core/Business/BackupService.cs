@@ -48,8 +48,8 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
                 _state.Update(state => state with { RunId = "", LastError = "", LastBackup = result.Outcome == BackupOutcome.Completed ? app.Time.GetUtcNow() : state.LastBackup });
                 return result;
             }
-            // The run stays open and goes on when the drive is back; nobody has to wait for it here.
-            catch (PlaceMissingException) { throw; }
+            // The run stays open and goes on when the drive or the key is back; nobody has to wait for it here.
+            catch (Exception exception) when (exception is PlaceMissingException or KeyMissingException) { throw; }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested && IsTemporary(exception))
             {
                 _logger.LogWarning("Run {Run} waits: {Reason}", runId, exception.Message);
@@ -88,7 +88,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
         SnapshotRunResult result;
         try
         {
-            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = job.IsLocal ? $"{MatBuApp.ComputerName} · {job.Name}" : MatBuApp.ComputerName }, session, latest, stop.Token);
+            result = await _backup.RunAsync(() => { var opened = Open(); source ??= opened; return opened; }, start.Group, runId, new SnapshotTaskInfo { Name = job.IsLocal ? $"{MatBuApp.ComputerName} · {job.Name}" : MatBuApp.ComputerName }, session, latest, stop.Token, app.StateKeyFor(job));
         }
         catch (OperationCanceledException) when (latest.IsCancelled && !cancellationToken.IsCancellationRequested)
         {
@@ -149,7 +149,7 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
         MatBuException answer => answer.IsTemporary,
         // The drive was pulled out in the middle; the next attempt finds out.
         RepositoryNotFoundException when job.IsLocal => true,
-        SnapshotSourceException or RepositoryLimitException or RepositoryDamagedException or RepositoryOwnershipException or RepositoryNotFoundException => false,
+        SnapshotSourceException or RepositoryLimitException or RepositoryDamagedException or RepositoryOwnershipException or RepositoryNotFoundException or RepositoryKeyException => false,
         UnauthorizedAccessException or NotConnectedException or ArgumentException => false,
         // Everything else has to do with the way there: the session was lost, the line is down, the target is full or away.
         _ => exception is RepositoryException or HttpRequestException or IOException or TimeoutException or OperationCanceledException || exception.GetType().Name == "PrimaryUnavailableException"

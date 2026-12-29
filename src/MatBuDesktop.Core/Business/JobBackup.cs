@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace MatBuDesktop.Core.Business;
 
 /// <summary>The order says what the icon next to the clock shows when there are several jobs: the first one wins.</summary>
-public enum JobState { Running, Disconnected, Failed, Damaged, NoRoom, Held, Overdue, Waiting, Missing, Paused, Ready }
+public enum JobState { Running, Disconnected, Locked, Failed, Damaged, NoRoom, Held, Overdue, Waiting, Missing, Paused, Ready }
 
 /// <summary>How things are with one job, for the window and the icon next to the clock.</summary>
 public sealed record JobStatus(BackupJob Job, JobState State, BackupProgress? Progress, string Reason, DateTimeOffset? LastBackup, DateTimeOffset? Next, PlaceStatus? Place)
@@ -30,7 +30,7 @@ public sealed class JobBackup
     private BackupProgress? _progress;
     private PlaceStatus? _place;
     private DateTimeOffset _notBefore;
-    private bool _isDisconnected, _isMissing;
+    private bool _isDisconnected, _isMissing, _isLocked;
 
     internal JobBackup(MatBuApp app, string id, TimeProvider time, Action changed, CancellationToken end)
     {
@@ -51,6 +51,7 @@ public sealed class JobBackup
                 var kind = _progress is { Stage: BackupStage.Waiting } ? JobState.Waiting
                     : _progress is not null ? JobState.Running
                     : _isDisconnected || !job.IsLocal && !_app.IsConnected ? JobState.Disconnected
+                    : _isLocked ? JobState.Locked
                     : state.IsPaused ? JobState.Paused
                     : _place is { LimitBytes: > 0 } place && place.UsedBytes >= place.LimitBytes ? JobState.NoRoom
                     : state.LastError.Length > 0 ? JobState.Failed
@@ -117,7 +118,7 @@ public sealed class JobBackup
     /// <summary>A new connection may lead to another MatBu, which knows nothing of the backups so far.</summary>
     internal void Forget()
     {
-        lock (_gate) (_isDisconnected, _isMissing, _place, _notBefore) = (false, false, null, default);
+        lock (_gate) (_isDisconnected, _isMissing, _isLocked, _place, _notBefore) = (false, false, false, null, default);
         _state.Update(_ => new BackupState());
     }
 
@@ -129,11 +130,12 @@ public sealed class JobBackup
         try
         {
             var place = await Task.Run(() => _app.PlaceOf(job).StatusAsync(cancellationToken), cancellationToken).WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
-            lock (_gate) (_place, _isDisconnected, _isMissing) = (place, false, false);
+            lock (_gate) (_place, _isDisconnected, _isMissing, _isLocked) = (place, false, false, false);
             if (place.LastBackup is { } last) _state.Update(state => state.LastBackup is null ? state with { LastBackup = last } : state);
         }
         catch (MatBuException exception) when (exception.IsDisconnected) { lock (_gate) _isDisconnected = true; }
         catch (PlaceMissingException) { lock (_gate) _isMissing = true; }
+        catch (KeyMissingException) { lock (_gate) (_isLocked, _isMissing) = (true, false); }
         catch (Exception exception) when (exception is MatBuException or HttpRequestException or TimeoutException or IOException or NotConnectedException or UnauthorizedAccessException)
         {
             _app.LogFor<JobBackup>().LogInformation("The target did not say how things are: {Reason}", exception.Message);
@@ -143,7 +145,7 @@ public sealed class JobBackup
 
     private DateTimeOffset? Next(BackupJob job, BackupState state)
     {
-        if (_progress is not null || state.IsPaused || _isDisconnected || job.Folders.Count == 0) return null;
+        if (_progress is not null || state.IsPaused || _isDisconnected || _isLocked || job.Folders.Count == 0) return null;
         // What was interrupted goes on, also when the person backs up only by hand.
         if (state.RunId.Length == 0 && job.EveryHours == 0) return null;
         var due = state.RunId.Length > 0 || state.LastBackup is null ? DateTimeOffset.MinValue : state.LastBackup.Value.AddHours(job.EveryHours);
@@ -172,7 +174,7 @@ public sealed class JobBackup
         try
         {
             result = await new BackupService(_app, Job).RunAsync(new Listener(this), cancellationToken);
-            lock (_gate) (_notBefore, _isMissing) = (default, false);
+            lock (_gate) (_notBefore, _isMissing, _isLocked) = (default, false, false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (PlaceMissingException exception)
@@ -181,6 +183,11 @@ public sealed class JobBackup
             lock (_gate) (_isMissing, _notBefore) = (true, _time.GetUtcNow() + AfterMissing);
             // Not the drive of the backups so far: only the person can say what is right.
             if (exception.IsOther) _state.Update(state => state with { LastError = exception.Message });
+        }
+        catch (KeyMissingException exception)
+        {
+            _app.LogFor<JobBackup>().LogInformation("The backup waits: {Reason}", exception.Message);
+            lock (_gate) (_isLocked, _isMissing) = (true, false);
         }
         catch (Exception exception)
         {

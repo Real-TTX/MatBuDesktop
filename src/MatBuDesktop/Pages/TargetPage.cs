@@ -18,10 +18,12 @@ internal sealed class TargetPage : Page
     private readonly MatFormField _field = new();
     private readonly MatFormFields _fields = new();
     private readonly TextBlock _server = Ui.Text("", "MatText.Muted");
+    private readonly CheckBox _encrypt = new() { Content = Ui.Choice(T("Sicherungen verschlüsseln", "Encrypt the backups"), T("Nur mit deinem Schlüssel lesbar. Das lässt sich später nicht ändern.", "Only your key can read them. This cannot be changed later.")) };
     private readonly Button _next;
     private bool _isLooking;
 
-    public TargetPage(MainWindow window) : base(window, T("Wohin soll gesichert werden?", "Where should the backup go?"), T("Wähle ein Ziel. Weitere kannst du später hinzufügen.", "Choose a target. You can add more later."))
+    /// <param name="chosen">Back from the key of a new target: what was chosen for it.</param>
+    public TargetPage(MainWindow window, BackupJob? chosen = null, bool isEncrypted = false) : base(window, T("Wohin soll gesichert werden?", "Where should the backup go?"), T("Wähle ein Ziel. Weitere kannst du später hinzufügen.", "Choose a target. You can add more later."))
     {
         List<CardChoice> choices =
         [
@@ -36,7 +38,7 @@ internal sealed class TargetPage : Page
         pick.Margin = new Thickness(8, 0, 0, 0);
         _field.Content = new DockPanel { Children = { pick.Docked(Dock.Right), _path } };
         _fields.Register("path", _field);
-        Frame.Body = MatPage.FormBody(new StackPanel { Spacing = 14, Children = { new MatFormField { Label = T("Art", "Kind"), Content = _kind }, _field, _server } }, 800);
+        Frame.Body = MatPage.FormBody(new StackPanel { Spacing = 14, Children = { new MatFormField { Label = T("Art", "Kind"), Content = _kind }, _field, _encrypt, _server } }, 800);
 
         _next = Ui.Button("chevron-right", T("Weiter", "Next"), Next, isPrimary: true);
         var bar = new MatActionBar { Children = { _next } };
@@ -44,13 +46,15 @@ internal sealed class TargetPage : Page
         bar.Children.Add(Ui.Button("restore", T("Vorhandene Sicherung öffnen", "Open an existing backup"), () => _ = OpenBackupAsync()));
         Frame.SetFooter(bar);
         _kind.SelectionChanged += (_, _) => ShowKind();
-        _kind.Chosen = TargetKind.Folder;
+        _kind.Chosen = chosen?.Kind ?? TargetKind.Folder;
+        if (chosen is not null) (_path.Text, _encrypt.IsChecked) = (chosen.Target, isEncrypted);
     }
 
     private TargetKind Kind => _kind.Chosen is TargetKind kind ? kind : TargetKind.Folder;
 
     internal void Choose(TargetKind kind) => _kind.Chosen = kind;
     internal string Path { set => _path.Text = value; }
+    internal bool IsEncrypted { set => _encrypt.IsChecked = value; }
     internal string? Problem => _field.Error;
 
     private void ShowKind()
@@ -58,7 +62,7 @@ internal sealed class TargetPage : Page
         Frame.Message.Hide();
         _fields.Clear();
         var isShare = Kind == TargetKind.Share;
-        (_field.IsVisible, _server.IsVisible) = (Kind != TargetKind.Server, Kind == TargetKind.Server);
+        (_field.IsVisible, _encrypt.IsVisible, _server.IsVisible) = (Kind != TargetKind.Server, Kind != TargetKind.Server, Kind == TargetKind.Server);
         _field.Label = isShare ? T("Netzwerkpfad", "Network path") : T("Ordner", "Folder");
         _field.Hint = !isShare ? null : OperatingSystem.IsMacOS() ? T("Verbinde die Freigabe zuerst im Finder und wähle sie dann hier aus.", "Connect the share in the Finder first, then choose it here.")
             : OperatingSystem.IsLinux() ? T("Binde die Freigabe zuerst im System ein und wähle sie dann hier aus.", "Mount the share in the system first, then choose it here.")
@@ -89,8 +93,17 @@ internal sealed class TargetPage : Page
         try
         {
             var target = await Task.Run(() => Directory.Exists(path) ? FolderPlace.TargetOf(path) : null, Left).WaitAsync(Patience, Left);
-            if (target is not null) Window.Go(MainWindow.Place.Job, new BackupJob { Target = target, IsShare = isShare, EveryHours = 24 });
-            else ShowMissing(path);
+            if (target is null)
+            {
+                ShowMissing(path);
+                return;
+            }
+            var (job, isEncrypted) = (new BackupJob { Target = target, IsShare = isShare, EveryHours = 24 }, _encrypt.IsChecked == true);
+            // A drive that sleeps takes its time, but it is there.
+            var look = await Task.Run(() => new FolderPlace(Window.Core, job).LookAsync(Left), Left).WaitAsync(Patience * 4, Left);
+            if (look.IsLocked) Window.Show(MainWindow.Place.Key, new UnlockPage(Window, job, isNew: true, isEncrypted));
+            else if (isEncrypted && look is { IsUsed: true, KeyId: "" }) _fields.ShowError("path", T("Hier liegen schon lesbare Sicherungen dieses Computers. Wähle zum Verschlüsseln einen anderen Ordner.", "Here are readable backups of this computer already. Choose another folder for encrypted ones."));
+            else Window.SetUp(job, look.KeyId, isEncrypted);
         }
         catch (TimeoutException) { ShowMissing(path); }
         finally { (_isLooking, _next.IsEnabled) = (false, true); }

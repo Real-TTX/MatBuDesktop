@@ -10,7 +10,7 @@ try {
         $data = New-Item -ItemType Directory "$work\$theme"
         subst "${Letter}:" $data.FullName
         $env:MATBU_SHOTS = "$work\shots-$theme"; $env:MATBU_SHOTS_THEME = $theme
-        dotnet test "$root\tests\MatBuDesktop.Tests" -c Release --nologo -v q --blame-hang-timeout 60s -p:Channel=release -p:BuildNumber=1 --filter 'DisplayName~Connect_choose_back_up_and_restore'
+        dotnet test "$root\tests\MatBuDesktop.Tests" -c Release --nologo -v q --blame-hang-timeout 60s -p:Channel=release -p:BuildNumber=1 --filter 'DisplayName~Connect_choose_back_up_and_restore|DisplayName~Encrypt_a_drive'
         subst "${Letter}:" /D
         if ($LASTEXITCODE) { throw 'The way through the window has failed.' }
         New-Item -ItemType Directory -Force "$root\docs\images" | Out-Null

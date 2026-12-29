@@ -39,8 +39,13 @@ public sealed record BackupJob
     /// <summary>Only for a target of its own: versions older than this go, but never the last <see cref="KeepAtLeast"/>; 0 = everything stays.</summary>
     public int KeepDays { get; init; } = 90;
     public int KeepAtLeast { get; init; } = 3;
+    /// <summary>Only for a target of its own: the id of the key its backups are encrypted with; empty = whoever has the target can read them. Settled when the target is added.</summary>
+    public string KeyId { get; init; } = "";
 
+    public bool IsEncrypted => KeyId.Length > 0;
     public bool IsLocal => Target.Length > 0;
+    /// <summary>The same folder. That a share has two names nobody notices here, but its backups are the same.</summary>
+    public bool IsSamePlace(BackupJob other) => IsLocal && other.IsLocal && Business.ComputerPaths.IsSame(Target, other.Target);
     public TargetKind Kind => !IsLocal ? TargetKind.Server : IsShare || Target.StartsWith(@"\\", StringComparison.Ordinal) ? TargetKind.Share : TargetKind.Folder;
 }
 

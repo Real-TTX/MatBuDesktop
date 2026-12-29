@@ -8,7 +8,11 @@ using MatBuDesktop.Core.Server;
 const string Usage = """
     matbu connect <address>              connect this computer in the browser
     matbu disconnect                     the backups stay at the server
-    matbu add <target> <folder> [...]    a new backup; the target is a folder, a drive, a share or "matbu" for the connected one
+    matbu add [--encrypt] <target> <folder> [...]
+                                         a new backup; the target is a folder, a drive, a share or "matbu" for the connected one.
+                                         --encrypt shows the recovery key and asks whether you have kept it
+    matbu key <n> [<file>]               the recovery key of backup n, or a file with it
+    matbu unlock <n> [<file>]            takes the recovery key of encrypted backups at the target of backup n, typed or from a file
     matbu exclude <n> [<folder> ...]     what backup n leaves out
     matbu remove <n>                     what has been backed up stays
     matbu status
@@ -36,9 +40,20 @@ try
         case ["disconnect"]:
             await app.DisconnectAsync(stop.Token);
             return 0;
+        case ["add", "--encrypt", var target, .. var folders]:
+            return await AddAsync(target, folders, isEncrypted: true);
         case ["add", var target, .. var folders]:
-            await using (var backups = new Backups(app, isAutomatic: false))
-                Console.WriteLine($"{backups.Save(new BackupJob { Target = target == "matbu" ? "" : FolderPlace.TargetOf(target), Folders = folders }).Job.Name} is backup {app.Settings.Read().Jobs.Count}.");
+            return await AddAsync(target, folders, isEncrypted: false);
+        case ["key", var number, .. var file]:
+            var asked = Job(number);
+            if (!asked.IsEncrypted) throw new ArgumentException("The backups at this target are not encrypted.");
+            var kept = app.Keys.Find(asked.KeyId) ?? throw new KeyMissingException(asked.Target);
+            if (file is [var to, ..]) KeyStore.WriteFile(kept, asked.Name, asked.Target, to, mayReplace: false);
+            else Console.WriteLine(kept.ToRecoveryText());
+            return 0;
+        case ["unlock", var number, .. var file]:
+            await new FolderPlace(app, Local(number)).UnlockAsync(file is [var from, ..] ? File.ReadAllText(from) : Ask("Recovery key: "), stop.Token);
+            Console.WriteLine("The key fits.");
             return 0;
         case ["exclude", var number, .. var folders]:
             await using (var backups = new Backups(app, isAutomatic: false)) backups.Save(Job(number) with { Excluded = [.. folders.Select(Path.GetFullPath)] });
@@ -49,7 +64,7 @@ try
         case ["status"]:
             foreach (var (job, index) in app.Settings.Read().Jobs.Select((job, index) => (job, index)))
             {
-                Console.WriteLine($"{index + 1}  {job.Name}: {string.Join(", ", job.Folders)} -> {(job.IsLocal ? job.Target : app.Settings.Read().Server)}");
+                Console.WriteLine($"{index + 1}  {job.Name}: {string.Join(", ", job.Folders)} -> {(job.IsLocal ? job.Target : app.Settings.Read().Server)}{(job.IsEncrypted ? " (encrypted)" : "")}");
                 try { Console.WriteLine($"   {await app.PlaceOf(job).StatusAsync(stop.Token)}"); }
                 catch (Exception exception) when (exception is MatBuException or HttpRequestException or IOException or NotConnectedException or RepositoryException) { Console.WriteLine("   " + exception.Message); }
                 Console.WriteLine($"   {app.StateOf(job.Id).Read()}");
@@ -70,7 +85,7 @@ try
         case ["versions", .. var which]:
             foreach (var computer in await app.PlaceOf(Job(which.FirstOrDefault())).ComputersAsync(isOnlyThis: false, stop.Token))
             {
-                Console.WriteLine($"{computer.Name}{(computer.IsThis ? " (this one)" : "")}");
+                Console.WriteLine($"{computer.Name}{(computer.IsThis ? " (this one)" : "")}{(computer.IsLocked ? " (encrypted, \"matbu unlock\" takes the key)" : "")}");
                 foreach (var item in computer.Versions) Console.WriteLine($"  {item.Id}  {item.Date.ToLocalTime():yyyy-MM-dd HH:mm}  {item.Bytes} bytes");
             }
             return 0;
@@ -90,6 +105,46 @@ catch (Exception exception) when (exception is MatBuException or HttpRequestExce
 }
 
 BackupJob Job(string? number) => app.Settings.Read().Jobs.ElementAtOrDefault(int.TryParse(number ?? "1", out var index) ? index - 1 : -1) ?? throw new ArgumentException("There is no such backup. \"matbu status\" lists them.");
+
+BackupJob Local(string number) => Job(number) is { IsLocal: true } job ? job : throw new ArgumentException("The server encrypts there.");
+
+string Ask(string question)
+{
+    Console.Write(question);
+    return Console.ReadLine() ?? "";
+}
+
+// A key is never an argument: every program can see the arguments of the others.
+async Task<int> AddAsync(string target, string[] folders, bool isEncrypted)
+{
+    var job = new BackupJob { Target = target == "matbu" ? "" : FolderPlace.TargetOf(target), Folders = folders };
+    await using var backups = new Backups(app, isAutomatic: false);
+    if (job.IsLocal)
+    {
+        var place = new FolderPlace(app, job);
+        var look = await place.LookAsync(stop.Token);
+        if (look.IsLocked && Ask("Here are encrypted backups of a computer with this name. Their recovery key, or nothing to begin anew beside them: ") is { Length: > 0 } text)
+            look = await place.UnlockOwnAsync(text, stop.Token);
+        if (isEncrypted && look is { IsUsed: true, KeyId: "" }) throw new ArgumentException("Here are readable backups of this computer already. Encrypted ones need another target.");
+        if (look.KeyId.Length > 0) Console.WriteLine("The target is encrypted, and its key is known.");
+        job = job with { KeyId = look.KeyId };
+    }
+    else if (isEncrypted) throw new ArgumentException("The server encrypts there.");
+    if (isEncrypted && !job.IsEncrypted)
+    {
+        var key = RepositoryKey.Create();
+        Console.Write(KeyStore.ToFile(key, Backups.NameOf(job.Target)));
+        if (Ask("Type \"yes\" when you have kept the key: ").Trim() is not ("yes" or "ja"))
+        {
+            Console.Error.WriteLine("Nothing was added.");
+            return 1;
+        }
+        app.Keys.Save(key);
+        job = job with { KeyId = key.Id };
+    }
+    Console.WriteLine($"{backups.Save(job).Job.Name} is backup {app.Settings.Read().Jobs.Count}.");
+    return 0;
+}
 
 /// <summary>One line per second at most.</summary>
 internal sealed class Printer<T>(Func<T, string> describe) : IProgress<T>
