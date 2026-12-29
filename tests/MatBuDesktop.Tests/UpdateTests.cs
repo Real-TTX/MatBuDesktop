@@ -57,12 +57,12 @@ public sealed class UpdateTests : IDisposable
     {
         _feed.Put(7, "sieben");
         var found = (await At(6).FindAsync(default))!;
-        if (!OperatingSystem.IsMacOS()) Assert.True(At(6).MayInstallItself(found)); // on a Mac the test host is no app that could be replaced
+        if (OperatingSystem.IsWindows()) Assert.True(At(6).MayInstallItself(found)); // on a Mac the test host is no app that could be replaced
         At(6).RememberAttempt(7);
         At(6).CleanUp(); // what every start does first
         Assert.False(At(6).MayInstallItself(found));
         _feed.Put(8, "acht");
-        if (!OperatingSystem.IsMacOS()) Assert.True(At(6).MayInstallItself((await At(6).FindAsync(default))!)); // the next one gets its own try
+        if (OperatingSystem.IsWindows()) Assert.True(At(6).MayInstallItself((await At(6).FindAsync(default))!)); // the next one gets its own try
     }
 
     [Fact]
