@@ -268,7 +268,7 @@ internal static class LinuxApp
     {
         if (Keyring(() => LibSecret.Store(service, account, secret)))
         {
-            File.Delete(SecretFile(service, account));
+            if (File.Exists(SecretFile(service, account))) File.Delete(SecretFile(service, account));
             return;
         }
 

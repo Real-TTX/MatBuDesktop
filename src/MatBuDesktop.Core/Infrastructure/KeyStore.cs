@@ -14,7 +14,10 @@ public sealed class KeyStore(AppPaths paths)
     private readonly ConcurrentDictionary<string, RepositoryKey> _known = new();
 
     /// <summary>Where keys can lie as files. No backup takes them along: at another target they would open the encrypted ones.</summary>
-    public IReadOnlyList<string> Folders { get; } = [Path.Combine(paths.DataFolder, Folder)];
+    public IReadOnlyList<string> Folders { get; } = OperatingSystem.IsLinux()
+        // The second one is that of LinuxApp, for a computer without a keyring.
+        ? [Path.Combine(paths.DataFolder, Folder), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Thix", "secrets")]
+        : [Path.Combine(paths.DataFolder, Folder)];
 
     /// <returns>Null when this computer does not have the key.</returns>
     public RepositoryKey? Find(string id)
