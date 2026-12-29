@@ -111,7 +111,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: What the window needs
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 gnome-keyring libwebkit2gtk-4.1-0 > /dev/null
+        timeout-minutes: 15
+        run: |
+          . scripts/ci-retry.sh   # install_packages
+          install_packages xvfb openbox dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 gnome-keyring libwebkit2gtk-4.1-0
       - name: Build
         run: |
           dotnet build src/MatBuDesktop.Cli -c Release
@@ -163,12 +166,16 @@ jobs:
       # The packages before their list: nobody reads of a package that is not there yet.
       - name: Publish
         if: needs.version.outputs.channel == 'release'
+        timeout-minutes: 45
         run: |
+          . scripts/ci-retry.sh   # create_release, retry
           cd packages
-          gh release view release-channel > /dev/null 2>&1 || gh release create release-channel --target "$GITHUB_SHA" --title MatBu --notes "Immer die neueste Version. Windows: MatBuSetup.exe. Mac: MatBu-macOS-arm64.dmg (Apple Silicon) oder -x64.dmg (Intel). Installierte Versionen aktualisieren sich von hier aus selbst."
-          gh release upload release-channel MatBuSetup.exe MatBu-macOS-*.dmg MatBu-macOS-*.zip MatBu-linux-x64.tar.gz --clobber
-          gh release upload release-channel matbu-update.json --clobber
-          gh release edit release-channel --title "MatBu $VERSION (neueste Version)"
+          create_release release-channel --target "$GITHUB_SHA" --title MatBu --notes "Immer die neueste Version. Windows: MatBuSetup.exe. Mac: MatBu-macOS-arm64.dmg (Apple Silicon) oder -x64.dmg (Intel). Installierte Versionen aktualisieren sich von hier aus selbst."
+          retry 120 gh release upload release-channel MatBuSetup.exe MatBu-macOS-*.dmg MatBu-macOS-*.zip MatBu-linux-x64.tar.gz --clobber
+          retry 120 gh release upload release-channel matbu-update.json --clobber
+          retry 60 gh release edit release-channel --title "MatBu $VERSION (neueste Version)"
           mv MatBuSetup.exe "MatBuSetup-$VERSION.exe"; for arch in arm64 x64; do mv MatBu-macOS-$arch.dmg "MatBu-$VERSION-macOS-$arch.dmg"; done
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MatBu $VERSION" --generate-notes "MatBuSetup-$VERSION.exe" MatBu-$VERSION-macOS-*.dmg
-          gh release upload "v$VERSION" *-linux-x64.tar.gz
+          # a draft until all files are there, so that nobody sees a release half done
+          create_release "v$VERSION" --draft --target "$GITHUB_SHA" --title "MatBu $VERSION" --generate-notes
+          retry 120 gh release upload "v$VERSION" "MatBuSetup-$VERSION.exe" MatBu-$VERSION-macOS-*.dmg *-linux-x64.tar.gz --clobber
+          retry 60 gh release edit "v$VERSION" --draft=false
