@@ -117,13 +117,15 @@ public sealed class Backups : IAsyncDisposable
             await RefreshAsync(_end.Token);
             for (var round = 1; await timer.WaitForNextTickAsync(_end.Token); round++)
             {
-                // Only MatBu has news of its own; a drive is left asleep.
-                if (round % 45 == 0 && OfServer is { } server) await server.RefreshAsync(_end.Token);
+                if (round % 45 == 0) await AskAgainAsync(_end.Token);
                 await StartDueAsync();
             }
         }
         catch (OperationCanceledException) { }
     }
+
+    /// <summary>Only MatBu has news of its own, and the keyring of the system may have been locked when this program started; every other drive is left asleep.</summary>
+    internal Task AskAgainAsync(CancellationToken cancellationToken) => Task.WhenAll(_jobs.Where(item => !item.Job.IsLocal || item.Status.State == JobState.Locked).Select(item => item.RefreshAsync(cancellationToken)));
 
     /// <summary>One at a time, for the sake of the disk; one that only waits for its connection holds up nobody.</summary>
     internal async Task StartDueAsync()

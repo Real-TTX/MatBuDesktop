@@ -113,7 +113,8 @@ public sealed class EncryptedFolderTests : FolderTests
 
         // As the saved file has it, or typed in small letters.
         await place.UnlockAsync(KeyStore.ToFile(_key, "Platte").ToLowerInvariant(), default);
-        await later.Jobs[0].RefreshAsync(default);
+        Assert.False(later.Jobs[0].IsDue());
+        await later.AskAgainAsync(default);
         Assert.True(later.Jobs[0].IsDue());
         Assert.Equal((JobState.Ready, ""), await RunAsync(later.Jobs[0]) is var status ? (status.State, status.Reason) : default);
         var versions = Assert.Single(await place.ComputersAsync(isOnlyThis: true, default)).Versions;
