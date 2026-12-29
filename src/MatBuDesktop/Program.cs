@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using MatDesktop;
 
 namespace MatBuDesktop;
 
@@ -21,6 +22,7 @@ internal static class Program
     /// <summary>Also used by the previewer.</summary>
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UsePlatformDetect()
+        .UseMatFonts()
         // It lives in the menu bar; the Dock shows it while its window is open (MacDock).
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
         .With(new Win32PlatformOptions { OverlayPopups = true })
