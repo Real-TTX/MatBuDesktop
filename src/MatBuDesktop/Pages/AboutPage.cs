@@ -17,7 +17,7 @@ internal sealed class AboutPage : Page
     {
         var mark = Ui.WordMark().Use(TextBlock.FontSizeProperty, "Mat.FontSize2xl");
         mark.HorizontalAlignment = HorizontalAlignment.Left;
-        var what = Ui.Text(T("MatBu Desktop für Windows und macOS", "MatBu Desktop for Windows and macOS"));
+        var what = Ui.Text(T("MatBu Desktop für Windows, macOS und Linux", "MatBu Desktop for Windows, macOS and Linux"));
         what.FontWeight = Avalonia.Media.FontWeight.SemiBold;
         var head = new StackPanel
         {
