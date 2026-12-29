@@ -112,17 +112,22 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
 
     /// <summary>Keeps the key for good when something here is encrypted with it.</summary>
     /// <param name="text">What a person has typed or a saved file holds.</param>
-    public async Task UnlockAsync(string text, CancellationToken cancellationToken)
+    /// <param name="isOnlyThis">Only the key of this job, if it has one: with that of another computer there it would stay locked.</param>
+    public async Task UnlockAsync(string text, bool isOnlyThis, CancellationToken cancellationToken)
     {
         var key = KeyStore.Parse(text);
-        if (key.Id != job.KeyId && !await HasKeyIdAsync(key.Id, cancellationToken)) throw new ArgumentException(T("Dieser Schlüssel gehört zu anderen Sicherungen.", "This key belongs to other backups."));
+        if (key.Id != job.KeyId)
+        {
+            if (!await HasKeyIdAsync(key.Id, cancellationToken)) throw new ArgumentException(T("Dieser Schlüssel gehört zu anderen Sicherungen.", "This key belongs to other backups."));
+            if (isOnlyThis && job.IsEncrypted) throw new ArgumentException(T("Dieser Schlüssel gehört zu den Sicherungen eines anderen Computers.", "This key belongs to the backups of another computer."));
+        }
         app.Keys.Save(key);
     }
 
     /// <summary>For a target that is being added: the key has to be that of this computer's backups. One of another computer there would let new ones begin as if nothing were locked.</summary>
     public async Task<TargetLook> UnlockOwnAsync(string text, CancellationToken cancellationToken)
     {
-        await UnlockAsync(text, cancellationToken);
+        await UnlockAsync(text, isOnlyThis: false, cancellationToken);
         var look = await LookAsync(cancellationToken);
         return !look.IsLocked ? look : throw new ArgumentException(string.Format(T("Dieser Schlüssel gehört nicht zu den Sicherungen von „{0}“.", "This key does not belong to the backups of “{0}”."), MatBuApp.ComputerName));
     }
@@ -238,6 +243,9 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
         if (state.Read() is { RepositoryId.Length: > 0 } known) return await app.Repositories.OpenAsync(Root, known.RepositoryFolder, known.RepositoryId, job.KeyId, isReadOnly: false, mayCreate: false, cancellationToken);
         if (!mayCreate) throw new RepositoryException(T("Hier liegt noch keine Sicherung.", "There is no backup here yet."));
         var own = await FindOwnAsync(cancellationToken);
+        // The target was away when it was added, or an earlier version has added it. Readable ones that are there already go on.
+        if (own.Description is null && !job.IsEncrypted && (own.IsLocked || own.EarlierKeyId.Length > 0)) throw new RepositoryKeyException(string.Format(
+            T("In „{0}“ liegen verschlüsselte Sicherungen dieses Computers. Entferne dieses Ziel und lege es verschlüsselt neu an.", "“{0}” holds encrypted backups of this computer. Remove this target and add it anew with encryption."), job.Target), own.EarlierKeyId);
         var lease = await app.Repositories.OpenAsync(Root, own.Name, own.Description?.Id ?? "", job.KeyId, isReadOnly: false, mayCreate: true, cancellationToken);
         state.Update(item => item with { RepositoryId = lease.Engine.RepositoryId, RepositoryFolder = own.Name });
         return lease;

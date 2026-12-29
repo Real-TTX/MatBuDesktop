@@ -256,6 +256,18 @@ public sealed class WindowTests
                 await page.UnlockAsync();
                 Assert.NotNull(page.Problem);
                 await Shot(window, "30-unlock");
+                // The key of another computer at the same target does not help this one.
+                var foreign = MatBu.Services.Repository.RepositoryKey.Create();
+                using (var other = server.Start("anderer Computer"))
+                {
+                    other.Keys.Save(foreign);
+                    await using (await other.Repositories.OpenAsync(Path.Combine(drive, "MatBu"), "anderer", "", foreign.Id, isReadOnly: false, mayCreate: true, default)) { }
+                }
+                page.Key = foreign.ToRecoveryText();
+                await page.UnlockAsync();
+                Assert.Same(page, window.Current);
+                Assert.NotNull(page.Problem);
+                Directory.Delete(Path.Combine(drive, "MatBu", "anderer"), recursive: true);
                 await NarrowAsync(window, "31-narrow-unlock");
 
                 // Also from where somebody wants a file back.
@@ -285,8 +297,8 @@ public sealed class WindowTests
                 await Shot(window, "33-unlock-new");
                 Click(window, isGerman ? "Zurück" : "Back");
                 target = Assert.IsType<TargetPage>(window.Current);
+                // Without the old key there is a new one to keep, also when nobody has asked for encryption.
                 Assert.False(Assert.Single(Boxes(window)).IsChecked);
-                target.IsEncrypted = true;
                 await target.NextAsync();
                 Assert.IsType<UnlockPage>(window.Current).Skip();
                 Assert.NotEqual(keyText, Assert.IsType<KeyPage>(window.Current).KeyText);

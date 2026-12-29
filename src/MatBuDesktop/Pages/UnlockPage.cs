@@ -14,7 +14,7 @@ internal sealed class UnlockPage : Page
     private readonly KeyEntry _key;
     private readonly Button _unlock;
 
-    /// <param name="isEncrypted">For a new target: whether the person wants a new key when they go on without the old one.</param>
+    /// <param name="isEncrypted">For a new target: whether the person has chosen encryption, for the way back.</param>
     public UnlockPage(MainWindow window, BackupJob job, bool isNew = false, bool isEncrypted = false) : base(window, T("Schlüssel eingeben", "Enter the key"), isNew
         ? F("In „{0}“ liegen verschlüsselte Sicherungen von „{1}“.", "“{0}” holds encrypted backups of “{1}”.", job.Target, MatBuApp.ComputerName)
         : F("Die Sicherungen in „{0}“ sind verschlüsselt, und ihr Schlüssel fehlt hier.", "The backups in “{0}” are encrypted and their key is missing here.", job.Target))
@@ -36,8 +36,8 @@ internal sealed class UnlockPage : Page
     internal string Key { set => _key.Text = value; }
     internal string? Problem => _key.Problem;
 
-    /// <summary>What was there stays, and the new backups lie beside it.</summary>
-    internal void Skip() => Window.SetUp(_job, "", _isEncrypted);
+    /// <summary>What was there stays, and the new backups lie beside it with a new key: next to encrypted ones nothing readable begins.</summary>
+    internal void Skip() => Window.SetUp(_job, "", isEncrypted: true);
 
     private void Unlock() => _ = UnlockAsync();
 
@@ -52,7 +52,7 @@ internal sealed class UnlockPage : Page
             if (!await _key.UseAsync(async text =>
                 {
                     if (_isNew) keyId = (await Task.Run(() => place.UnlockOwnAsync(text, Left), Left)).KeyId;
-                    else await Task.Run(() => place.UnlockAsync(text, Left), Left);
+                    else await Task.Run(() => place.UnlockAsync(text, isOnlyThis: true, Left), Left);
                 })) return;
             if (_isNew) Window.SetUp(_job, keyId, _isEncrypted);
             else

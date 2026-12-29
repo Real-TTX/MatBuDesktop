@@ -107,12 +107,12 @@ public sealed class EncryptedFolderTests : FolderTests
         var place = new FolderPlace(again, later.Jobs[0].Job);
         var text = _key.ToRecoveryText();
         var typo = (text[0] == 'A' ? "B" : "A") + text[1..];
-        foreach (var wrong in new[] { "", "A-B", typo, RepositoryKey.Create().ToRecoveryText() }) await Assert.ThrowsAsync<ArgumentException>(() => place.UnlockAsync(wrong, default));
+        foreach (var wrong in new[] { "", "A-B", typo, RepositoryKey.Create().ToRecoveryText() }) await Assert.ThrowsAsync<ArgumentException>(() => place.UnlockAsync(wrong, isOnlyThis: true, default));
         Assert.True(Assert.Single(await place.ComputersAsync(isOnlyThis: false, default)).IsLocked);
         await Assert.ThrowsAsync<KeyMissingException>(() => place.ComputersAsync(isOnlyThis: true, default));
 
         // As the saved file has it, or typed in small letters.
-        await place.UnlockAsync(KeyStore.ToFile(_key, "Platte").ToLowerInvariant(), default);
+        await place.UnlockAsync(KeyStore.ToFile(_key, "Platte").ToLowerInvariant(), isOnlyThis: true, default);
         Assert.False(later.Jobs[0].IsDue());
         await later.AskAgainAsync(default);
         Assert.True(later.Jobs[0].IsDue());
@@ -179,6 +179,92 @@ public sealed class EncryptedFolderTests : FolderTests
         Assert.Equal(2, folders.Count);
         Assert.Equal(before, Hashes(folders[0]));
         Assert.Equal([false, true], (await app.PlaceOf(job.Job).ComputersAsync(false, default)).Select(item => item.IsLocked).Order());
+    }
+
+    [Fact]
+    public async Task Beside_encrypted_backups_of_this_computer_no_readable_ones_begin()
+    {
+        WriteSecret();
+        using (var old = Start())
+        {
+            await using var backups = new Backups(old, _time, isAutomatic: false);
+            await RunAsync(backups.Save(Encrypted(old)));
+        }
+        var before = Everything();
+        using var app = Start("neu aufgesetzt");
+        await using var now = new Backups(app, _time, isAutomatic: false);
+        // Added while the drive was away, for example.
+        var job = now.Save(Job);
+        await Assert.ThrowsAsync<RepositoryKeyException>(() => new BackupService(app, job.Job).RunAsync(null, default));
+        // Nor when the key is here.
+        app.Keys.Save(_key);
+        Assert.Equal(JobState.Failed, (await RunAsync(job)).State);
+        Assert.NotEmpty(job.Status.Reason);
+        Assert.Equal(before, Everything());
+    }
+
+    [Fact]
+    public async Task Readable_backups_go_on_whatever_encrypted_ones_lie_at_the_target()
+    {
+        WriteSecret();
+        var root = Path.Combine(_drive, "MatBu");
+        using var other = Start("anderer");
+        using var app = Start();
+        await using var backups = new Backups(app, _time, isAutomatic: false);
+        // Those of another computer do not matter, neither for the first backup nor for the next one.
+        await using (await other.Repositories.OpenAsync(root, "anderer", "", Encrypted(other).KeyId, isReadOnly: false, mayCreate: true, default)) { }
+        var job = backups.Save(Job);
+        Assert.Equal((JobState.Ready, ""), await RunAsync(job) is var first ? (first.State, first.Reason) : default);
+        Assert.Equal(JobState.Ready, (await RunAsync(job)).State);
+        // Nor do those of this name that came before, for a job that knows its own as well as for one that has to look for them.
+        var name = app.StateOf(job.Id).Read().RepositoryFolder;
+        Directory.Move(Path.Combine(root, name), Path.Combine(root, name + "-2"));
+        app.StateOf(job.Id).Update(state => state with { RepositoryFolder = name + "-2" });
+        Directory.Move(Path.Combine(root, "anderer"), Path.Combine(root, name));
+        Assert.Equal((JobState.Ready, ""), await RunAsync(job) is var next ? (next.State, next.Reason) : default);
+        Assert.Equal((JobState.Ready, ""), await RunAsync(backups.Save(Job with { Name = "Zweite" })) is var second ? (second.State, second.Reason) : default);
+        Assert.Equal(2, Directory.GetDirectories(root).Length);
+    }
+
+    [Fact]
+    public async Task A_job_that_misses_its_key_does_not_take_that_of_another_computer()
+    {
+        WriteSecret();
+        var third = RepositoryKey.Create();
+        BackupJob job;
+        using (var app = Start())
+        {
+            await using var backups = new Backups(app, _time, isAutomatic: false);
+            job = backups.Save(Encrypted(app)).Job;
+            await RunAsync(backups.Jobs[0]);
+            await using (await app.Repositories.OpenAsync(Path.Combine(_drive, "MatBu"), "dritter", "", Encrypted(app, third).KeyId, isReadOnly: false, mayCreate: true, default)) { }
+        }
+        LoseKeys();
+        using var again = Start();
+        var place = new FolderPlace(again, job);
+        await Assert.ThrowsAsync<ArgumentException>(() => place.UnlockAsync(third.ToRecoveryText(), isOnlyThis: true, default));
+        Assert.Null(again.Keys.Find(third.Id));
+        // Whoever only wants to read them may enter it.
+        await place.UnlockAsync(third.ToRecoveryText(), isOnlyThis: false, default);
+        Assert.Equal(third, again.Keys.Find(third.Id));
+        await place.UnlockAsync(_key.ToRecoveryText(), isOnlyThis: true, default);
+        Assert.Equal(_key, again.Keys.Find(_key.Id));
+    }
+
+    [Fact]
+    public async Task The_keys_of_this_computer_are_in_no_backup()
+    {
+        using var app = Start();
+        app.Keys.Save(_key);
+        await using var backups = new Backups(app, _time, isAutomatic: false);
+        var client = Path.Combine(_root, "client");
+        var job = backups.Save(Job with { Folders = [client] });
+        Assert.Equal(JobState.Ready, (await RunAsync(job)).State);
+        var version = Assert.Single(Assert.Single(await app.PlaceOf(job.Job).ComputersAsync(isOnlyThis: true, default)).Versions).Id;
+        var names = (await new RestoreService(app, job.Job).ListAsync(version, ComputerPaths.ToBackup(client), default)).Select(item => item.Name).ToList();
+        Assert.Contains("settings.json", names);
+        Assert.DoesNotContain("keys", names);
+        Assert.Empty(job.Job.Excluded);
     }
 
     [Fact]

@@ -9,8 +9,12 @@ namespace MatBuDesktop.Core.Infrastructure;
 /// </summary>
 public sealed class KeyStore(AppPaths paths)
 {
+    private const string Folder = "keys";
     private readonly SecretStore _secrets = new(paths, "info.schmoldt.matbu.desktop.key", "MatBu.RepositoryKey"u8.ToArray());
     private readonly ConcurrentDictionary<string, RepositoryKey> _known = new();
+
+    /// <summary>Where keys can lie as files. No backup takes them along: at another target they would open the encrypted ones.</summary>
+    public IReadOnlyList<string> Folders { get; } = [Path.Combine(paths.DataFolder, Folder)];
 
     /// <returns>Null when this computer does not have the key.</returns>
     public RepositoryKey? Find(string id)
@@ -30,7 +34,7 @@ public sealed class KeyStore(AppPaths paths)
         if (!key.Equals(Find(key.Id))) throw new IOException(T("Der Schlüssel ließ sich auf diesem Computer nicht ablegen.", "The key could not be kept on this computer."));
     }
 
-    private static string FileOf(string id) => Path.Combine("keys", id);
+    private static string FileOf(string id) => Path.Combine(Folder, id);
 
     /// <summary>What a person has typed or a saved file holds.</summary>
     public static RepositoryKey Parse(string? text)

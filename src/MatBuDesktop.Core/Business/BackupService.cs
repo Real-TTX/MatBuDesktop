@@ -22,8 +22,8 @@ public sealed class BackupService(MatBuApp app, BackupJob job)
 {
     private readonly JsonFile<BackupState> _state = app.StateOf(job.Id);
     private readonly BackupPlace _place = app.PlaceOf(job);
-    /// <summary>A target inside of a chosen folder is not backed up into itself.</summary>
-    private readonly IReadOnlyList<string> _excluded = job.IsLocal && job.Folders.Any(folder => ComputerPaths.IsInside(job.Target, folder)) ? [.. job.Excluded, Path.Combine(job.Target, FolderPlace.Folder)] : job.Excluded;
+    /// <summary>A target inside of a chosen folder is not backed up into itself, and the keys of this computer are never backed up.</summary>
+    private readonly IReadOnlyList<string> _excluded = [.. job.Excluded, .. (job.IsLocal ? app.Keys.Folders.Append(Path.Combine(job.Target, FolderPlace.Folder)) : app.Keys.Folders).Where(own => job.Folders.Any(folder => ComputerPaths.IsInside(own, folder)))];
     private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(5);
     private readonly ILogger _logger = app.LogFor<BackupService>();
     private readonly SourceBackup _backup = new(new SnapshotBuilder(app.LogFor<SnapshotBuilder>()), app.Paths.DataFolder, MatBuApp.ComputerName, app.Version);

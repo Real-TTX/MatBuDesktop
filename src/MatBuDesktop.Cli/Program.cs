@@ -52,7 +52,7 @@ try
             else Console.WriteLine(kept.ToRecoveryText());
             return 0;
         case ["unlock", var number, .. var file]:
-            await new FolderPlace(app, Local(number)).UnlockAsync(file is [var from, ..] ? File.ReadAllText(from) : Ask("Recovery key: "), stop.Token);
+            await new FolderPlace(app, Local(number)).UnlockAsync(file is [var from, ..] ? File.ReadAllText(from) : Ask("Recovery key: "), isOnlyThis: true, stop.Token);
             Console.WriteLine("The key fits.");
             return 0;
         case ["exclude", var number, .. var folders]:
@@ -117,13 +117,19 @@ string Ask(string question)
 // A key is never an argument: every program can see the arguments of the others.
 async Task<int> AddAsync(string target, string[] folders, bool isEncrypted)
 {
+    // "--encrypt" in the wrong place would become a folder, and the backup a readable one.
+    if (folders.Append(target).Any(word => word.StartsWith("--", StringComparison.Ordinal)))
+    {
+        Console.Error.WriteLine(Usage);
+        return 2;
+    }
     var job = new BackupJob { Target = target == "matbu" ? "" : FolderPlace.TargetOf(target), Folders = folders };
     await using var backups = new Backups(app, isAutomatic: false);
     if (job.IsLocal)
     {
         var place = new FolderPlace(app, job);
         var look = await place.LookAsync(stop.Token);
-        if (look.IsLocked && Ask("Here are encrypted backups of a computer with this name. Their recovery key, or nothing to begin anew beside them: ") is { Length: > 0 } text)
+        if (look.IsLocked && Ask("Here are encrypted backups of a computer with this name. Their recovery key, or nothing to go on without it: ") is { Length: > 0 } text)
             look = await place.UnlockOwnAsync(text, stop.Token);
         if (isEncrypted && look is { IsUsed: true, KeyId: "" }) throw new ArgumentException("Here are readable backups of this computer already. Encrypted ones need another target.");
         if (look.KeyId.Length > 0) Console.WriteLine("The target is encrypted, and its key is known.");

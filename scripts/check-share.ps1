@@ -27,6 +27,8 @@ try {
     # Encrypted: nothing without a yes, nothing readable, and another computer gets everything with the key from the saved file.
     'no' | & $Cli add --encrypt '\\localhost\matbu-test\geheim' $data | Out-Null
     if ($LASTEXITCODE -ne 1 -or (Get-ChildItem "$root\nas\geheim")) { throw 'Something was added although nobody has kept the key.' }
+    & $Cli add '\\localhost\matbu-test\geheim' --encrypt $data
+    if ($LASTEXITCODE -ne 2) { throw 'An option behind the target was taken for a folder.' }
     'yes' | & $Cli add --encrypt '\\localhost\matbu-test\geheim' $data | Out-Null
     if ($LASTEXITCODE) { throw 'The encrypted target could not be added.' }
     Invoke-Cli backup, 2

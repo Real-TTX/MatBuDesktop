@@ -135,7 +135,7 @@ internal sealed class RestorePage : Page
     internal Task UnlockAsync(Computer computer) => TryAsync(async () =>
     {
         if (KeyEntry is not { } entry || (_source.SelectedItem as Choice)?.Value is not BackupJob source) return;
-        if (!await entry.UseAsync(text => Task.Run(() => new FolderPlace(Window.Core, source).UnlockAsync(text, Left), Left))) return;
+        if (!await entry.UseAsync(text => Task.Run(() => new FolderPlace(Window.Core, source).UnlockAsync(text, isOnlyThis: false, Left), Left))) return;
         _unlocked = computer.Id;
         // A job that has waited for this key goes on.
         _ = Window.Backups.RefreshAsync(default);
