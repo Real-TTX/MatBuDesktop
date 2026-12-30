@@ -92,6 +92,7 @@ internal sealed class MainWindow : MatWindow
         // Without a job the overview is the first step: where to.
         if (place == Place.Overview && Backups.Jobs.Count == 0) place = Place.Target;
         if (place == _place && with is null && _page is not null) Refresh();
+        else if (place == Place.Key && with is not null && Core.Keys.IsLocked(with.KeyId)) _ = OpenKeyAsync(with);
         else
         {
             Show(place, place switch
@@ -99,7 +100,7 @@ internal sealed class MainWindow : MatWindow
                 Place.Target => new TargetPage(this),
                 Place.Connect => new ConnectPage(this),
                 Place.Job => new JobPage(this, with ?? new BackupJob()),
-                Place.Key when with is not null => Core.Keys.Find(with.KeyId) is { } key ? new KeyPage(this, with, key) : new UnlockPage(this, with),
+                Place.Key when with is not null => KeyPageOf(with),
                 Place.Restore => new RestorePage(this, with),
                 Place.History => new HistoryPage(this),
                 Place.Targets => new TargetsPage(this),
@@ -108,6 +109,15 @@ internal sealed class MainWindow : MatWindow
                 _ => new OverviewPage(this)
             });
         }
+    }
+
+    private Page KeyPageOf(BackupJob job) => Core.Keys.Find(job.KeyId) is { } key ? new KeyPage(this, job, key) : new UnlockPage(this, job);
+
+    /// <summary>The desktop asks for the password of its keyring first, and the window goes on meanwhile. Whoever does not know it can still enter the recovery key.</summary>
+    private async Task OpenKeyAsync(BackupJob job)
+    {
+        await Core.Keys.UnlockAsync(job.KeyId);
+        Show(Place.Key, KeyPageOf(job));
     }
 
     /// <summary>A page that is about more than a job.</summary>

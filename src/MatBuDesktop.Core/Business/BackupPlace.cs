@@ -230,7 +230,7 @@ public sealed class FolderPlace(MatBuApp app, BackupJob job) : BackupPlace
     public override Task<PlaceStatus> StatusAsync(CancellationToken cancellationToken)
     {
         if (!Directory.Exists(job.Target)) throw new PlaceMissingException(job.Target);
-        if (job.IsEncrypted && app.Keys.Find(job.KeyId) is null) throw new KeyMissingException(job.Target);
+        if (job.IsEncrypted && app.Keys.Find(job.KeyId) is null) throw new KeyMissingException(job.Target, app.Keys.IsLocked(job.KeyId));
         // Known since the last run: only for a number the repository is not opened.
         return Task.FromResult(new PlaceStatus(app.StateOf(job.Id).Read().UsedBytes, 0, FolderSpace.Of(job.Target)?.FreeBytes));
     }
@@ -308,8 +308,13 @@ public sealed class PlaceMissingException(string target, bool isOther = false) :
 }
 
 /// <summary>The backups are encrypted and this computer does not have the key: another computer, or the place it was kept in is lost. A person can enter it.</summary>
-public sealed class KeyMissingException(string target) : RepositoryException(string.Format(
-    T("Die Sicherungen in „{0}“ sind verschlüsselt. Gib den Wiederherstellungsschlüssel ein.", "The backups in “{0}” are encrypted. Enter the recovery key."), target));
+/// <param name="isKeyringLocked">Linux: this computer has it, but in a closed keyring. The same goes for its token at a MatBu.</param>
+public sealed class KeyMissingException(string target, bool isKeyringLocked = false) : RepositoryException(isKeyringLocked
+    ? T("Der Schlüsselbund ist gesperrt. Starte MatBu neu und gib sein Kennwort ein.", "The keyring is locked. Restart MatBu and enter its password.")
+    : string.Format(T("Die Sicherungen in „{0}“ sind verschlüsselt. Gib den Wiederherstellungsschlüssel ein.", "The backups in “{0}” are encrypted. Enter the recovery key."), target))
+{
+    public bool IsKeyringLocked => isKeyringLocked;
+}
 
 /// <summary>An open repository in a folder. When the last one lets go it is closed, so a drive can be unplugged.</summary>
 public sealed class FolderLease(RepositoryEngine engine, Func<ValueTask> release) : IAsyncDisposable
@@ -374,7 +379,7 @@ public sealed class FolderRepositories(string dataFolder, KeyStore keys, ILogger
         if (description is not null) RequireKey(description, keyId, root);
         keyId ??= description?.Encryption?.KeyId ?? "";
         // Before anything is written.
-        var key = keyId.Length == 0 ? null : keys.Find(keyId) ?? throw new KeyMissingException(TargetOf(root));
+        var key = keyId.Length == 0 ? null : keys.Find(keyId) ?? throw new KeyMissingException(TargetOf(root), keys.IsLocked(keyId));
         if (description is null)
         {
             Directory.CreateDirectory(root);

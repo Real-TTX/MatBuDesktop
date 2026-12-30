@@ -22,12 +22,20 @@ public sealed class KeyStore(AppPaths paths)
     /// <returns>Null when this computer does not have the key.</returns>
     public RepositoryKey? Find(string id)
     {
-        // It stands in a file at the target, where others may write, and becomes a path or part of a command.
-        if (id.Length != 32 || !id.All(char.IsAsciiHexDigitLower)) return null;
+        if (!IsId(id)) return null;
         if (_known.TryGetValue(id, out var known)) return known;
         try { return _secrets.Read(id, FileOf(id)) is { } text && RepositoryKey.Parse(text) is var key && key.Id == id ? _known[id] = key : null; }
         catch (FormatException) { return null; }
     }
+
+    /// <summary>It stands in a file at the target, where others may write, and becomes a path or part of a command.</summary>
+    private static bool IsId(string id) => id.Length == 32 && id.All(char.IsAsciiHexDigitLower);
+
+    /// <summary>This computer has the key: <inheritdoc cref="SecretStore.IsLocked" path="/summary"/></summary>
+    public bool IsLocked(string id) => IsId(id) && !_known.ContainsKey(id) && _secrets.IsLocked(id);
+
+    /// <inheritdoc cref="SecretStore.UnlockAsync"/>
+    public Task UnlockAsync(string id) => IsLocked(id) ? _secrets.UnlockAsync(id) : Task.CompletedTask;
 
     /// <summary>Whoever goes on after this may encrypt with it: it was read back.</summary>
     public void Save(RepositoryKey key)

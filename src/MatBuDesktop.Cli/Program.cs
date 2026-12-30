@@ -47,7 +47,7 @@ try
         case ["key", var number, .. var file]:
             var asked = Job(number);
             if (!asked.IsEncrypted) throw new ArgumentException("The backups at this target are not encrypted.");
-            var kept = app.Keys.Find(asked.KeyId) ?? throw new KeyMissingException(asked.Target);
+            var kept = app.Keys.Find(asked.KeyId) ?? throw new KeyMissingException(asked.Target, app.Keys.IsLocked(asked.KeyId));
             if (file is [var to, ..]) KeyStore.WriteFile(kept, asked.Name, asked.Target, to, mayReplace: false);
             else Console.WriteLine(kept.ToRecoveryText());
             return 0;

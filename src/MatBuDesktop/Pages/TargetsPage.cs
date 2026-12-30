@@ -15,6 +15,8 @@ internal sealed record JobAction(string Icon, string Text, Action Do)
         JobState.Running or JobState.Waiting => new("pause", T("Anhalten", "Pause"), () => _ = job.PauseAsync()),
         JobState.Paused => new("play", T("Weiter", "Go on"), job.Start),
         JobState.Disconnected => new("login", T("Verbinden", "Connect"), () => window.Go(MainWindow.Place.Connect)),
+        // Only its token at the server lies in the closed keyring: there is no key to enter.
+        JobState.Locked when !status.Job.IsEncrypted => new("upload", T("Jetzt sichern", "Back up now"), job.Start),
         JobState.Locked => new("key", T("Schlüssel eingeben", "Enter the key"), () => window.Go(MainWindow.Place.Key, job.Job)),
         JobState.NoRoom => new("folder", T("Ordner ändern", "Change folders"), () => window.Go(MainWindow.Place.Job, job.Job)),
         JobState.Held => new("check", T("Das stimmt so", "This is right"), job.Release),

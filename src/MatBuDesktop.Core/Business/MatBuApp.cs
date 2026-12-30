@@ -45,7 +45,8 @@ public sealed class MatBuApp : IDisposable
     /// </summary>
     internal MatBu.Services.Repository.RepositoryKey? StateKeyFor(BackupJob job) => job.IsEncrypted ? Keys.Find(job.KeyId)
         : Settings.Read().Jobs.Where(item => item.IsEncrypted).Select(item => Keys.Find(item.KeyId)).FirstOrDefault(key => key is not null)?.ForState();
-    public bool IsConnected => Settings.Read().Server.Length > 0 && _tokens.Read() is not null;
+    /// <summary>Also while the token lies in a closed keyring: a page asks nobody for the password of that.</summary>
+    public bool IsConnected => Settings.Read().Server.Length > 0 && (_tokens.IsLocked || _tokens.Read() is not null);
 
     public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();
 
@@ -58,8 +59,12 @@ public sealed class MatBuApp : IDisposable
         appVersion = Version
     };
 
-    public MatBuClient Client() => Settings.Read().Server is { Length: > 0 } server && _tokens.Read() is { } token
-        ? ClientFor(server, token) : throw new NotConnectedException();
+    public MatBuClient Client()
+    {
+        if (Settings.Read().Server is not { Length: > 0 } server) throw new NotConnectedException();
+        if (_tokens.Read() is { } token) return ClientFor(server, token);
+        throw _tokens.IsLocked ? new KeyMissingException(server, isKeyringLocked: true) : (Exception)new NotConnectedException();
+    }
 
     /// <summary>Connects this computer: <paramref name="show"/> gets the address to open and the code to compare, then the person decides in the browser.</summary>
     public async Task ConnectAsync(string server, Func<PairingStart, Task> show, CancellationToken cancellationToken)
@@ -78,8 +83,8 @@ public sealed class MatBuApp : IDisposable
     /// <summary>The backups stay at the server. Without a line the token is forgotten here all the same.</summary>
     public async Task DisconnectAsync(CancellationToken cancellationToken)
     {
-        try { await Client().DisconnectAsync(cancellationToken); }
-        catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException) { LogFor<MatBuApp>().LogWarning("MatBu was not told about the disconnecting: {Reason}", exception.Message); }
+        try { await (await Task.Run(Client, cancellationToken)).DisconnectAsync(cancellationToken); }
+        catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException or KeyMissingException) { LogFor<MatBuApp>().LogWarning("MatBu was not told about the disconnecting: {Reason}", exception.Message); }
         _tokens.Delete();
         Settings.Update(settings => settings with { Server = "", AccountName = "" });
     }

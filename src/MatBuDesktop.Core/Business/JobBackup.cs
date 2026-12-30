@@ -13,6 +13,8 @@ public sealed record JobStatus(BackupJob Job, JobState State, BackupProgress? Pr
 {
     public int? Percent => Progress?.Details is { TotalBytes: > 0 } details ? (int)Math.Clamp(details.Bytes * 100 / details.TotalBytes, 0, 99) : null;
     public bool IsBusy => Progress is not null;
+    /// <summary><see cref="JobState.Locked"/> on Linux: what is missing lies in a closed keyring.</summary>
+    public bool IsKeyringLocked { get; init; }
 }
 
 /// <summary>One job while the program runs: backs up by itself when it is time, at once when somebody asks for it. The person can pause it; that stays so after a restart.</summary>
@@ -30,7 +32,7 @@ public sealed class JobBackup
     private BackupProgress? _progress;
     private PlaceStatus? _place;
     private DateTimeOffset _notBefore;
-    private bool _isDisconnected, _isMissing, _isLocked;
+    private bool _isDisconnected, _isMissing, _isLocked, _isKeyringLocked;
 
     internal JobBackup(MatBuApp app, string id, TimeProvider time, Action changed, CancellationToken end)
     {
@@ -61,7 +63,7 @@ public sealed class JobBackup
                     : _isMissing ? JobState.Missing
                     : JobState.Ready;
                 var reason = _progress?.Reason is { Length: > 0 } waits ? waits : _place?.Obstacle is { Length: > 0 } obstacle ? obstacle : state.LastError;
-                return new JobStatus(job, kind, _progress, reason, state.LastBackup, Next(job, state), _place);
+                return new JobStatus(job, kind, _progress, reason, state.LastBackup, Next(job, state), _place) { IsKeyringLocked = kind == JobState.Locked && _isKeyringLocked };
             }
         }
     }
@@ -135,7 +137,7 @@ public sealed class JobBackup
         }
         catch (MatBuException exception) when (exception.IsDisconnected) { lock (_gate) _isDisconnected = true; }
         catch (PlaceMissingException) { lock (_gate) _isMissing = true; }
-        catch (KeyMissingException) { lock (_gate) (_isLocked, _isMissing) = (true, false); }
+        catch (KeyMissingException exception) { lock (_gate) (_isLocked, _isKeyringLocked, _isMissing) = (true, exception.IsKeyringLocked, false); }
         catch (Exception exception) when (exception is MatBuException or HttpRequestException or TimeoutException or IOException or NotConnectedException or UnauthorizedAccessException)
         {
             _app.LogFor<JobBackup>().LogInformation("The target did not say how things are: {Reason}", exception.Message);
@@ -187,7 +189,7 @@ public sealed class JobBackup
         catch (KeyMissingException exception)
         {
             _app.LogFor<JobBackup>().LogInformation("The backup waits: {Reason}", exception.Message);
-            lock (_gate) (_isLocked, _isMissing) = (true, false);
+            lock (_gate) (_isLocked, _isKeyringLocked, _isMissing) = (true, exception.IsKeyringLocked, false);
         }
         catch (Exception exception)
         {

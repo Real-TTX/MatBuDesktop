@@ -58,6 +58,12 @@ internal sealed class SecretStore(AppPaths paths, string service, byte[] entropy
         catch (Exception exception) when (exception is CryptographicException or IOException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>Linux: it is there, but in a closed keyring: a computer that signs in without a password has one. Never asks for its password.</summary>
+    public bool IsLocked(string account) => OperatingSystem.IsLinux() && UsesKeyring && Business.LinuxApp.IsSecretLocked(service, account);
+
+    /// <summary>The desktop asks for the password of a closed keyring while the thread of the window goes on. <see cref="Read"/> does not wait there after that.</summary>
+    public Task UnlockAsync(string account) => OperatingSystem.IsLinux() && UsesKeyring ? Business.LinuxApp.UnlockAsync(service, account) : Task.CompletedTask;
+
     public void Delete(string account, string file)
     {
         if (OperatingSystem.IsLinux() && UsesKeyring) Business.LinuxApp.DeleteSecret(service, account);

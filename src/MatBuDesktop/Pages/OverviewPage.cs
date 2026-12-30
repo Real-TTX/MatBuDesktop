@@ -121,13 +121,13 @@ internal sealed class BackupList : UserControl
         foreach (var job in window.Backups.Jobs.Select(item => item.Job))
         {
             try { found.AddRange((await Task.Run(() => window.Core.PlaceOf(job).ComputersAsync(isOnlyThis: true, cancellationToken), cancellationToken)).SelectMany(item => item.Versions).Select(version => (job, version))); }
-            catch (KeyMissingException) { away.Add(F("Für „{0}“ fehlt der Schlüssel.", "The key of “{0}” is missing.", job.Name)); }
+            catch (KeyMissingException exception) { away.Add(exception.IsKeyringLocked ? exception.Message : F("Für „{0}“ fehlt der Schlüssel.", "The key of “{0}” is missing.", job.Name)); }
             catch (Exception exception) when (exception is HttpRequestException or MatBuException or NotConnectedException or IOException or UnauthorizedAccessException or RepositoryException or TimeoutException)
             {
                 away.Add(F("„{0}“ ist gerade nicht erreichbar.", "“{0}” cannot be reached right now.", job.Name));
             }
         }
-        return ([.. found.OrderByDescending(item => item.Version.Date)], away);
+        return ([.. found.OrderByDescending(item => item.Version.Date)], [.. away.Distinct()]);
     }
 
     private async Task LoadAsync(string wanted, CancellationToken cancellationToken)

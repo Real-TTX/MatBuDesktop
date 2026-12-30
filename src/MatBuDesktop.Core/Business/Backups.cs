@@ -58,7 +58,7 @@ public sealed class Backups : IAsyncDisposable
             throw new ArgumentException(string.Format(same.IsEncrypted
                 ? T("Auf dieses Ziel sichert „{0}“ schon verschlüsselt, mit einem anderen Schlüssel.", "“{0}” already backs up to this target encrypted, with another key.")
                 : T("Auf dieses Ziel sichert „{0}“ schon unverschlüsselt.", "“{0}” already backs up to this target without encryption."), same.Name));
-        if (job.IsEncrypted && _app.Keys.Find(job.KeyId) is null) throw new KeyMissingException(job.Target);
+        if (job.IsEncrypted && _app.Keys.Find(job.KeyId) is null) throw new KeyMissingException(job.Target, _app.Keys.IsLocked(job.KeyId));
     }
 
     /// <summary>The backups so far stay where they are, and so does the key of encrypted ones.</summary>

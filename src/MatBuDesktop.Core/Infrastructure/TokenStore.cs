@@ -11,5 +11,8 @@ public sealed class TokenStore(AppPaths paths)
     /// <returns>Null: this computer has to be connected, perhaps again.</returns>
     public string? Read() => _secrets.Read(Environment.UserName, TokenFile);
 
+    /// <inheritdoc cref="SecretStore.IsLocked"/>
+    public bool IsLocked => _secrets.IsLocked(Environment.UserName);
+
     public void Delete() => _secrets.Delete(Environment.UserName, TokenFile);
 }
