@@ -29,6 +29,37 @@ public sealed class FolderBackupTests : FolderTests
     }
 
     [Fact]
+    public async Task Somebody_reading_the_settings_does_not_keep_them_from_being_written()
+    {
+        using var app = Start();
+        app.Settings.Update(settings => settings with { Theme = "dark" });
+        var reader = new FileStream(app.Paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var closing = Task.Run(async () => { await Task.Delay(120); reader.Dispose(); });
+        app.Settings.Update(settings => settings with { Theme = "light" });
+        await closing;
+        Assert.Contains("light", File.ReadAllText(app.Paths.SettingsFile));
+    }
+
+    [Fact]
+    public async Task A_job_that_cannot_be_written_down_keeps_no_other_from_starting()
+    {
+        Write("a.txt", 700);
+        using var app = Start();
+        await using var backups = new Backups(app, _time, isAutomatic: false);
+        var job = backups.Save(Job);
+        var other = backups.Save(Job with { Target = Directory.CreateDirectory(Path.Combine(_root, "platte 2")).FullName });
+        // Nothing can be written where a folder lies.
+        var blocked = Directory.CreateDirectory(Path.Combine(app.Paths.DataFolder, "jobs", job.Id + ".json.new"));
+        await backups.StartDueAsync();
+        await other.Ended.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((null, true), (job.Status.LastBackup, other.Status.LastBackup is not null));
+        blocked.Delete();
+        await backups.StartDueAsync();
+        await job.Ended.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((JobState.Ready, true), (job.Status.State, job.Status.LastBackup is not null));
+    }
+
+    [Fact]
     public async Task Every_version_comes_back_as_it_was_and_only_what_is_new_takes_room()
     {
         Write("bilder/a.bin", 9 << 20);

@@ -1,5 +1,6 @@
 using MatBuDesktop.Core.Models;
 using MatBuDesktop.Core.Server;
+using Microsoft.Extensions.Logging;
 
 namespace MatBuDesktop.Core.Business;
 
@@ -132,8 +133,13 @@ public sealed class Backups : IAsyncDisposable
     {
         foreach (var job in _jobs)
         {
-            if (_jobs.Any(item => item.Status.State == JobState.Running)) return;
-            if (job.IsDue() && await job.IsThereAsync()) job.Start();
+            try
+            {
+                if (_jobs.Any(item => item.Status.State == JobState.Running)) return;
+                if (job.IsDue() && await job.IsThereAsync()) job.Start();
+            }
+            // A full disk must not end the clock: the next round tries again.
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { _app.LogFor<Backups>().LogError(exception, "A backup could not be started"); }
         }
     }
 
